@@ -1,0 +1,84 @@
+InstitutionalEA - MANIFEST
+Generated: 2026-06-22 03:39 UTC
+Total files: 38
+
+Install: unzip so the MQL5/ tree merges into your terminal's MQL5/ data folder.
+Compile: open Experts/InstitutionalEA/InstitutionalEA.mq5 in MetaEditor (F7).
+
+FILES:
+  MQL5/Experts/InstitutionalEA/InstitutionalEA.mq5
+      MAIN EA. OnInit/OnTick/OnDeinit/OnTradeTransaction orchestrator wiring every subsystem.
+  MQL5/Include/InstitutionalEA/Config/Inputs.mqh
+      All input parameters in one place (single source of truth).
+  MQL5/Include/InstitutionalEA/Execution/OrderExecutor.mqh
+      Hedging market orders, retries, SL modify, partial close, emergency flatten.
+  MQL5/Include/InstitutionalEA/Execution/TradeTransactionHandler.mqh
+      Confirms exits via OnTradeTransaction; logs realized P&L.
+  MQL5/Include/InstitutionalEA/Logging/Dashboard.mqh
+      On-chart live readout of all states.
+  MQL5/Include/InstitutionalEA/Logging/Logger.mqh
+      Structured event logging to Experts tab + CSV (DB-swappable sink).
+  MQL5/Include/InstitutionalEA/Market/MarketState.mqh
+      Execution-quality state machine: NORMAL/COOLDOWN with hysteresis re-arm.
+  MQL5/Include/InstitutionalEA/Market/SlippageMonitor.mqh
+      Rolling-window detector of poor fills; feeds MarketState cooldown.
+  MQL5/Include/InstitutionalEA/Market/SpreadFilter.mqh
+      Rolling-average spread-ratio calculator.
+  MQL5/Include/InstitutionalEA/Market/VolatilityFilter.mqh
+      ATR ratio and candle-expansion ratio calculators.
+  MQL5/Include/InstitutionalEA/Permission/PermissionLayer.mqh
+      The chokepoint: combines Risk+Market+Session into open/manage/close permissions.
+  MQL5/Include/InstitutionalEA/Risk/ExposureTracker.mqh
+      Live per-symbol and portfolio open-risk measurement.
+  MQL5/Include/InstitutionalEA/Risk/PositionSizing.mqh
+      Layered MIN() position-sizing pipeline (risk/lot-cap/margin/exposure/vol floor).
+  MQL5/Include/InstitutionalEA/Risk/RiskState.mqh
+      Drawdown-tier state machine (NORMAL/WARNING/SOFT/HARD + daily lock).
+  MQL5/Include/InstitutionalEA/Session/SessionState.mqh
+      OPEN/CLOSED by server time; blocks low-liquidity/weekend windows.
+  MQL5/Include/InstitutionalEA/Signal/ISignalEngine.mqh
+      Strategy interface + ENUM_SIGNAL (NONE/BUY/SELL).
+  MQL5/Include/InstitutionalEA/Signal/IndicatorCache.mqh
+      Indicator handle cache (MA/ADX/RSI/Bands) keyed by symbol/tf/params.
+  MQL5/Include/InstitutionalEA/Signal/MyStrategy.mqh
+      Regime router: picks Trend or Range strategy by ADX; the live signal source.
+  MQL5/Include/InstitutionalEA/Signal/RangeStrategy.mqh
+      Range mode: M15 Bollinger band + RSI mean-reversion entry.
+  MQL5/Include/InstitutionalEA/Signal/RegimeDetector.mqh
+      TREND/RANGE state machine from ADX, with hysteresis band.
+  MQL5/Include/InstitutionalEA/Signal/TrendFilter.mqh
+      Static helpers: EMA200 trend direction + ADX read.
+  MQL5/Include/InstitutionalEA/Signal/TrendStrategy.mqh
+      Trend mode: H4 EMA200 direction + M15 RSI pullback entry.
+  MQL5/Include/InstitutionalEA/TradeManagement/BreakEven.mqh
+      Break-even stop logic (pure decision).
+  MQL5/Include/InstitutionalEA/TradeManagement/PartialClose.mqh
+      Partial-close decision (fraction of initial volume at an R-multiple).
+  MQL5/Include/InstitutionalEA/TradeManagement/PositionRegistry.mqh
+      Per-ticket memory: initial risk/volume + partial/BE flags.
+  MQL5/Include/InstitutionalEA/TradeManagement/StructureTrail.mqh
+      Support/resistance (swing-pivot) trailing-stop logic (pure decision).
+  MQL5/Include/InstitutionalEA/TradeManagement/TradeManager.mqh
+      Sequences partial/BE/trail into one action; enforces the never-loosen SL ratchet.
+  MQL5/Include/InstitutionalEA/TradeManagement/TradeTypes.mqh
+      Shared structs (STradeContext/STradeAction) + SL-ratchet helpers.
+  MQL5/Include/InstitutionalEA/TradeManagement/TrailingStop.mqh
+      ATR trailing-stop logic (pure decision).
+  MQL5/Scripts/InstitutionalEA/Tests/Test_Logger.mq5
+      Test: writes sample CSV rows to confirm logging plumbing.
+  MQL5/Scripts/InstitutionalEA/Tests/Test_MarketState.mq5
+      Unit test (synthetic): cooldown/hysteresis. Expect 14/14.
+  MQL5/Scripts/InstitutionalEA/Tests/Test_PermissionLayer.mq5
+      Unit test (synthetic): permission truth table. Expect 19/19.
+  MQL5/Scripts/InstitutionalEA/Tests/Test_PositionSizing.mq5
+      Inspection (live): sizing pipeline constraints. Run on a liquid symbol.
+  MQL5/Scripts/InstitutionalEA/Tests/Test_RegimeDetector.mq5
+      Unit test (synthetic): regime hysteresis. Expect 8/8.
+  MQL5/Scripts/InstitutionalEA/Tests/Test_RiskState.mq5
+      Unit test (synthetic): RiskState transitions. Expect 23/23.
+  MQL5/Scripts/InstitutionalEA/Tests/Test_SessionState.mq5
+      Unit test (synthetic): session/liquidity windows. Expect 17/17.
+  MQL5/Scripts/InstitutionalEA/Tests/Test_SignalEngine.mq5
+      Inspection (live): regime + indicators + signals. Run on a liquid symbol.
+  MQL5/Scripts/InstitutionalEA/Tests/Test_TradeManagement.mq5
+      Unit test (synthetic): partial/BE/trail lifecycle + ratchet. Expect 12/12.

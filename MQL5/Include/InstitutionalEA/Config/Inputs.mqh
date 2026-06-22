@@ -1,0 +1,172 @@
+//+------------------------------------------------------------------+
+//|                                                       Inputs.mqh  |
+//|              Central input parameters for the EA                  |
+//|                                                                   |
+//|  Single source of truth for every tunable value. Every module     |
+//|  reads Inp* globals from here. Nothing else declares inputs.       |
+//+------------------------------------------------------------------+
+#ifndef INSTITUTIONALEA_INPUTS_MQH
+#define INSTITUTIONALEA_INPUTS_MQH
+
+//==================================================================
+//  Identity
+//==================================================================
+input long   InpMagicNumber          = 20260620;   // Magic number (EA trade identity)
+
+//==================================================================
+//  Risk: position sizing
+//==================================================================
+input double InpRiskPercent          = 1.0;        // Risk per trade (% of equity)
+input double InpMaxLotPerTrade        = 0.50;       // Hard maximum lot size (last-resort cap)
+input double InpMaxMarginUsagePct     = 10.0;       // Max free margin a single trade may use (%)
+input int    InpMinimumStopPoints     = 150;        // Minimum stop distance (points) — prevents tiny stops
+
+//==================================================================
+//  Risk: exposure limits
+//==================================================================
+input double InpMaxSymbolRiskPct      = 2.0;        // Max simultaneous open risk per symbol (%)
+input double InpMaxPortfolioRiskPct   = 5.0;        // Max simultaneous open risk across all symbols (%)
+
+//==================================================================
+//  Risk: drawdown tiers (measured vs. equity high-water mark)
+//==================================================================
+input double InpDailyLossLimitPct     = 3.0;        // Daily loss lock: block new trades for the day (%)
+input double InpWarningDrawdownPct    = 10.0;       // Warning tier: halve risk (%)
+input double InpSoftLockDrawdownPct   = 15.0;       // Soft lock: block new trades, keep existing (%)
+input double InpHardLockDrawdownPct   = 20.0;       // Hard lock: close all + disable, manual reset (%)
+input double InpWarningRiskFactor     = 0.5;        // Risk multiplier while in warning tier
+
+//==================================================================
+//  Volatility (ATR)
+//==================================================================
+input ENUM_TIMEFRAMES InpATRTimeframe = PERIOD_CURRENT; // Timeframe for ATR
+input int    InpATRPeriod             = 14;         // ATR period
+input double InpStopATRMultiplier     = 2.0;        // Stop distance = ATR * this
+input int    InpATR_MA_Period         = 100;        // ATR baseline (rolling average) period
+input double InpVolatilityFloorRatio  = 0.5;        // Skip trade if ATR < baseline * this (market compressed)
+
+//==================================================================
+//  Market-quality: trigger thresholds (enter COOLDOWN above these)
+//==================================================================
+input double InpMaxSpreadRatio        = 2.5;        // spread / rolling-avg spread above this -> cooldown
+input double InpMaxATRRatio           = 2.5;        // ATR / ATR-baseline above this -> cooldown
+input double InpMaxCandleRatio        = 3.0;        // current candle range / avg range above this -> cooldown
+
+//==================================================================
+//  Market-quality: re-arm thresholds (stricter; clear COOLDOWN below these)
+//  The gap between trigger and re-arm is hysteresis -> prevents flapping.
+//==================================================================
+input double InpReArmSpreadRatio      = 1.5;        // spread ratio must fall below this to clear
+input double InpReArmATRRatio         = 1.5;        // ATR ratio must fall below this to clear
+input double InpReArmCandleRatio      = 2.0;        // candle ratio must fall below this to clear
+
+//==================================================================
+//  Market-quality: cooldown durations
+//==================================================================
+input int    InpCooldownSeconds       = 1800;       // generic shock cooldown (30 min)
+input int    InpNewsCooldownSeconds   = 3600;       // news cooldown (60 min)
+
+//==================================================================
+//  Market-quality: filter calculation windows
+//==================================================================
+input int    InpSpreadAvgPeriod       = 100;        // ticks in the rolling spread average
+input int    InpCandleAvgPeriod       = 20;         // bars for the average candle range
+
+//==================================================================
+//  Market-quality: slippage monitor
+//==================================================================
+input double InpSlippageShockPoints   = 50;         // a fill is "bad" if slippage >= this (points)
+input int    InpSlippageWindowSec     = 900;        // rolling window for counting bad fills (15 min)
+input int    InpSlippageMaxEvents     = 3;          // this many bad fills in the window -> shock
+
+//==================================================================
+//  Session / liquidity filter   (ALL TIMES ARE BROKER SERVER TIME)
+//  Goal: trade all sessions, but skip known low-liquidity periods.
+//  IMPORTANT: broker server time is usually GMT+2/+3, NOT GMT or your
+//  local time. Set these hours relative to YOUR broker's clock, then
+//  confirm with the Test_SessionState output.
+//==================================================================
+input bool   InpUseSessionFilter      = true;       // master switch for all session/liquidity rules
+input bool   InpBlockLowLiquidity     = true;       // block the daily low-liquidity window
+input int    InpLowLiqStartHour       = 21;         // low-liquidity window start hour (server)
+input int    InpLowLiqStartMinute     = 0;          // low-liquidity window start minute
+input int    InpLowLiqEndHour         = 23;         // low-liquidity window end hour (server, exclusive)
+input int    InpLowLiqEndMinute       = 0;          // low-liquidity window end minute
+input bool   InpBlockFridayLate       = true;       // stop new trades late Friday
+input int    InpFridayCutoffHour      = 20;         // no new trades Friday at/after this hour (server)
+input bool   InpBlockSundayOpen       = true;       // skip the thin Sunday re-open
+input int    InpSundayOpenHour        = 23;         // no new trades Sunday before this hour (server)
+
+//==================================================================
+//  Signal: multi-timeframe context + regime detection
+//==================================================================
+input ENUM_TIMEFRAMES InpTrendTF      = PERIOD_H4;   // higher timeframe: trend context + regime
+input ENUM_TIMEFRAMES InpEntryTF      = PERIOD_M15;  // entry timeframe
+input int    InpTrendEMAPeriod        = 200;         // EMA period for H4 trend direction
+input int    InpRegimeADXPeriod       = 14;          // ADX period for regime detection (on TrendTF)
+input double InpRegimeTrendADX        = 25.0;        // ADX >= this -> TREND regime
+input double InpRegimeRangeADX        = 20.0;        // ADX <= this -> RANGE regime
+//  The gap between the two ADX thresholds is hysteresis: while ADX sits inside
+//  it, the regime holds its previous value instead of flip-flopping each bar.
+
+//==================================================================
+//  Trend strategy (M15 RSI pullback within H4 EMA200 trend)
+//==================================================================
+input int    InpTrendRSIPeriod        = 14;          // RSI period on the entry timeframe
+input double InpTrendRSIPullbackLong  = 40.0;        // uptrend: RSI dips below then crosses back above -> BUY
+input double InpTrendRSIPullbackShort = 60.0;        // downtrend: RSI rises above then crosses back below -> SELL
+
+//==================================================================
+//  Range strategy (M15 Bollinger + RSI mean reversion)
+//==================================================================
+input int    InpRangeBBPeriod         = 20;          // Bollinger period
+input double InpRangeBBDeviation      = 2.0;         // Bollinger standard deviations
+input int    InpRangeRSIPeriod        = 14;          // RSI period
+input double InpRangeRSIOversold      = 30.0;        // below this + below lower band -> BUY
+input double InpRangeRSIOverbought    = 70.0;        // above this + above upper band -> SELL
+
+//==================================================================
+//  Trade management: partial close
+//==================================================================
+input bool   InpUsePartialClose       = true;        // enable partial close
+input double InpPartialAtR            = 1.0;         // take partial at this R-multiple of profit
+input double InpPartialClosePct       = 50.0;        // % of the INITIAL volume to close
+
+//==================================================================
+//  Trade management: break-even
+//==================================================================
+input bool   InpUseBreakEven          = true;        // enable break-even move
+input double InpBreakEvenAtR          = 1.0;         // move stop to break-even at this R-multiple
+input int    InpBreakEvenBufferPoints = 20;          // buffer beyond entry (points) to cover costs
+
+//==================================================================
+//  Trade management: trailing stop
+//==================================================================
+input bool   InpUseTrailing           = true;        // enable ATR trailing stop
+input double InpTrailStartR           = 1.0;         // start trailing at this R-multiple
+input double InpTrailATRMult          = 2.0;         // trail distance = ATR * this
+
+//==================================================================
+//  Trade management: trailing METHOD (ATR vs support/resistance)
+//==================================================================
+enum ENUM_TRAIL_MODE { TRAIL_ATR = 0, TRAIL_STRUCTURE = 1, TRAIL_BOTH = 2 };
+input ENUM_TRAIL_MODE InpTrailMode    = TRAIL_STRUCTURE; // ATR / support-resistance / tighter-of-both
+input int    InpSwingStrength         = 3;           // bars each side that define a swing pivot
+input int    InpSwingLookbackBars     = 60;          // how far back to search for the nearest swing
+input int    InpStructureBufferPoints = 50;          // buffer beyond the swing level (points)
+
+//==================================================================
+//  Execution
+//==================================================================
+input int    InpDeviationPoints       = 20;          // max slippage for market orders (points)
+input int    InpMaxOrderRetries       = 3;           // retries on requote / price change
+input string InpTradeComment          = "InstitutionalEA";    // order comment tag
+
+//==================================================================
+//  Logging
+//==================================================================
+input bool   InpLogToCSV              = true;         // also write events to a CSV file
+input string InpCSVPrefix             = "InstitutionalEA";  // log filename prefix (symbol+TF+time appended)
+input bool   InpDiagnosticLog         = false;        // log a per-bar DIAG row (why no entry) for debugging
+
+#endif // INSTITUTIONALEA_INPUTS_MQH
