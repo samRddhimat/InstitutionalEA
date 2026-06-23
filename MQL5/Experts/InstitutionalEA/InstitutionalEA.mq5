@@ -55,6 +55,22 @@ CPositionRegistry        g_registry;
 
 int    g_atrHandle = INVALID_HANDLE;
 string g_lastSignal = "none";
+string g_tradeComment = "";   // InpTradeComment + trail-mode tag, built in OnInit
+
+//+------------------------------------------------------------------+
+//| Short tag for the active trailing mode, appended to order        |
+//| comments so each trade records which exit logic placed it.       |
+//+------------------------------------------------------------------+
+string TrailModeTag(const ENUM_TRAIL_MODE m)
+{
+   switch(m)
+   {
+      case TRAIL_ATR:       return "ATR";
+      case TRAIL_STRUCTURE: return "STR";
+      case TRAIL_BOTH:      return "BOTH";
+   }
+   return "TR";
+}
 
 //+------------------------------------------------------------------+
 double CurrentATR()
@@ -165,7 +181,7 @@ void TryNewEntry(const string symbol, const double equity, const double freeMarg
    const double stopDist = stopPts * point;
    const double sl = isBuy ? (entryPx - stopDist) : (entryPx + stopDist);
 
-   const ulong ticket = g_exec.Open(symbol, isBuy, lot, sl, 0.0, InpTradeComment);
+   const ulong ticket = g_exec.Open(symbol, isBuy, lot, sl, 0.0, g_tradeComment);
    if(ticket > 0)
    {
       g_registry.Register(ticket, stopDist, lot);
@@ -216,6 +232,10 @@ int OnInit()
    g_market.InitParams();
    g_session.InitParams();
    g_mgr.InitParams();
+
+   // order comment carries the active trailing mode, e.g. "InstitutionalEA|STR",
+   // so every trade in the Deals table records which exit logic placed it.
+   g_tradeComment = InpTradeComment + "|" + TrailModeTag(InpTrailMode);
 
    g_exec.Init(InpMagicNumber, InpDeviationPoints, InpMaxOrderRetries,
                GetPointer(g_log), GetPointer(g_slip));
