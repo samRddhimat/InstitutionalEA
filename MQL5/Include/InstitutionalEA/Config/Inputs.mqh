@@ -27,6 +27,7 @@ input int    InpMinimumStopPoints     = 150;        // Minimum stop distance (po
 input double InpMaxSymbolRiskPct      = 2.0;        // Max simultaneous open risk per symbol (%)
 input double InpMaxPortfolioRiskPct   = 5.0;        // Max simultaneous open risk across all symbols (%)
 
+/*
 //==================================================================
 //  Risk: drawdown tiers (measured vs. equity high-water mark)
 //==================================================================
@@ -35,6 +36,24 @@ input double InpWarningDrawdownPct    = 10.0;       // Warning tier: halve risk 
 input double InpSoftLockDrawdownPct   = 15.0;       // Soft lock: block new trades, keep existing (%)
 input double InpHardLockDrawdownPct   = 20.0;       // Hard lock: close all + disable, manual reset (%)
 input double InpWarningRiskFactor     = 0.5;        // Risk multiplier while in warning tier
+*/
+//==================================================================
+//  Risk: drawdown tiers (measured vs. a PERIODIC peak reference)
+//
+//  The drawdown reference peak resets every InpDrawdownRefPeriodDays
+//  days, so an old equity peak can never lock the account out forever
+//  (the all-time-peak version could deadlock: once SOFT blocked new
+//  trades, equity couldn't climb back toward the frozen peak, so the
+//  lock never released). Each period starts with a fresh reference.
+//  The HARD lock still latches permanently within a period (manual
+//  reset) as a genuine catastrophe circuit-breaker.
+//==================================================================
+input double InpDailyLossLimitPct     = 3.0;        // Daily loss lock: block new trades for the day (%)
+input double InpWarningDrawdownPct    = 10.0;       // Warning tier: halve risk (%)
+input double InpSoftLockDrawdownPct   = 20.0;       // Soft lock: block new trades, keep existing (%)
+input double InpHardLockDrawdownPct   = 30.0;       // Hard lock: close all + disable, manual reset (%)
+input double InpWarningRiskFactor     = 0.5;        // Risk multiplier while in warning tier
+input int    InpDrawdownRefPeriodDays = 7;          // Drawdown reference peak resets every N days (0/1=daily)
 
 //==================================================================
 //  Volatility (ATR)
