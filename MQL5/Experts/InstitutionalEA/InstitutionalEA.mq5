@@ -256,7 +256,7 @@ int OnInit()
    }
 
    g_log.Note("INIT", _Symbol, "EA started");
-   Print("init");
+   //Print("init");
    return INIT_SUCCEEDED;
 }
 
