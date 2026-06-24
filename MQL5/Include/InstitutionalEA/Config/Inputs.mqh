@@ -17,7 +17,8 @@ input long   InpMagicNumber          = 20260620;   // Magic number (EA trade ide
 //  Risk: position sizing
 //==================================================================
 input double InpRiskPercent          = 1.0;        // Risk per trade (% of equity)
-input double InpMaxLotPerTrade        = 0.50;       // Hard maximum lot size (last-resort cap)
+input double InpMaxLotPerTrade        = 50.0;       // Hard maximum lot size (last-resort sanity ceiling)
+input double InpMaxNotionalPctEquity  = 150.0;      // Max single-trade notional as % of equity (scales across instruments; 0=off)
 input double InpMaxMarginUsagePct     = 10.0;       // Max free margin a single trade may use (%)
 input int    InpMinimumStopPoints     = 150;        // Minimum stop distance (points) — prevents tiny stops
 
@@ -27,16 +28,6 @@ input int    InpMinimumStopPoints     = 150;        // Minimum stop distance (po
 input double InpMaxSymbolRiskPct      = 2.0;        // Max simultaneous open risk per symbol (%)
 input double InpMaxPortfolioRiskPct   = 5.0;        // Max simultaneous open risk across all symbols (%)
 
-/*
-//==================================================================
-//  Risk: drawdown tiers (measured vs. equity high-water mark)
-//==================================================================
-input double InpDailyLossLimitPct     = 3.0;        // Daily loss lock: block new trades for the day (%)
-input double InpWarningDrawdownPct    = 10.0;       // Warning tier: halve risk (%)
-input double InpSoftLockDrawdownPct   = 15.0;       // Soft lock: block new trades, keep existing (%)
-input double InpHardLockDrawdownPct   = 20.0;       // Hard lock: close all + disable, manual reset (%)
-input double InpWarningRiskFactor     = 0.5;        // Risk multiplier while in warning tier
-*/
 //==================================================================
 //  Risk: drawdown tiers (measured vs. a PERIODIC peak reference)
 //
@@ -187,5 +178,33 @@ input string InpTradeComment          = "InstitutionalEA";    // order comment t
 input bool   InpLogToCSV              = true;         // also write events to a CSV file
 input string InpCSVPrefix             = "InstitutionalEA";  // log filename prefix (symbol+TF+time appended)
 input bool   InpDiagnosticLog         = false;        // log a per-bar DIAG row (why no entry) for debugging
+
+//==================================================================
+//  SCALP LANE (parallel to the swing system, shared risk brain)
+//
+//  The scalp lane is a separate fast-cadence path. It has its OWN
+//  sizing (capped, so a tiny stop cannot demand a huge lot) and its
+//  own exits (fixed TP + time-stop). It still answers to the same
+//  RiskState / PermissionLayer as the swing system. Each scalp
+//  strategy tags its orders with a distinct magic number derived
+//  from InpScalpMagicBase so positions are attributable and exits
+//  route correctly on the hedging account.
+//==================================================================
+input bool   InpScalpEnable           = false;       // master on/off for the whole scalp lane
+input string InpScalpSymbol           = "";          // symbol to scalp ("" = current chart symbol)
+input ENUM_TIMEFRAMES InpScalpTimeframe = PERIOD_M5;  // fast timeframe for scalp evaluation
+input int    InpScalpMaxSpreadPoints  = 30;          // skip scalp entries when spread exceeds this (points)
+input long   InpScalpMagicBase        = 990000;      // base magic; each scalp strategy adds an offset
+
+//--- scalp sizing (kept separate from the swing risk-based sizing) ---
+enum ENUM_SCALP_SIZE_MODE { SCALP_FIXED_LOT = 0, SCALP_RISK_BASED = 1 };
+input ENUM_SCALP_SIZE_MODE InpScalpSizeMode = SCALP_FIXED_LOT; // fixed lot (safe default) or risk-based
+input double InpScalpFixedLot         = 0.01;        // lot used when SCALP_FIXED_LOT
+input double InpScalpRiskPct          = 0.25;        // risk % per scalp when SCALP_RISK_BASED
+input double InpScalpMaxLot           = 0.10;        // hard cap on scalp lot size (both modes)
+
+//--- scalp exits (fixed TP + time-stop; no structure trail) ---
+input double InpScalpTakeProfitR      = 1.0;         // TP as a multiple of the scalp's own risk (R)
+input int    InpScalpTimeStopMinutes  = 30;          // force-exit a scalp after N minutes if still open (0=off)
 
 #endif // INSTITUTIONALEA_INPUTS_MQH

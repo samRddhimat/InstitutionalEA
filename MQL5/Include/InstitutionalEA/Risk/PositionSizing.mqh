@@ -131,6 +131,23 @@ private:
       return remainMoney / lossPerLot;
    }
 
+   //--- lot whose NOTIONAL (lot x contract x price) stays within
+   //    InpMaxNotionalPctEquity of equity. Scales correctly across
+   //    instruments (gold / FX / crypto) where an absolute lot cap does
+   //    not. Returns -1.0 when disabled or inputs are unavailable.
+   double NotionalCapLot(const string symbol, const ENUM_ORDER_TYPE type,
+                         const double equity)
+   {
+      if(InpMaxNotionalPctEquity <= 0.0) return -1.0;   // disabled
+      const double price = (type == ORDER_TYPE_BUY)
+                           ? SymbolInfoDouble(symbol, SYMBOL_ASK)
+                           : SymbolInfoDouble(symbol, SYMBOL_BID);
+      const double contract = SymbolInfoDouble(symbol, SYMBOL_TRADE_CONTRACT_SIZE);
+      if(price <= 0.0 || contract <= 0.0) return -1.0;
+      const double maxNotional = equity * (InpMaxNotionalPctEquity / 100.0);
+      return maxNotional / (contract * price);
+   }
+
    //--- decimal places implied by the volume step
    int LotDigits(const double step) const
    {
@@ -203,6 +220,11 @@ public:
       // (5) hard max lot cap
       if(InpMaxLotPerTrade > 0.0 && lot > InpMaxLotPerTrade)
       { lot = InpMaxLotPerTrade; reason = "max-lot cap"; }
+
+      // (5b) notional cap — scales across instruments (gold/FX/crypto)
+      const double notLot = NotionalCapLot(symbol, type, equity);
+      if(notLot >= 0.0 && lot > notLot)
+      { lot = notLot; reason = "notional cap"; }
 
       // (6) margin cap
       const double marginLot = MarginLimitedLot(symbol, type, freeMargin);

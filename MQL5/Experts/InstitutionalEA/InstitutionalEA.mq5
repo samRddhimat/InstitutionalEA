@@ -256,6 +256,7 @@ int OnInit()
    }
 
    g_log.Note("INIT", _Symbol, "EA started");
+   Print("init");
    return INIT_SUCCEEDED;
 }
 
@@ -336,6 +337,7 @@ void OnTick()
 
    // 6. dashboard
    RenderDashboard(symbol, equity, now);
+   Print("ticked");
 }
 
 //+------------------------------------------------------------------+
