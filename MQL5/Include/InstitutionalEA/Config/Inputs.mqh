@@ -166,6 +166,21 @@ input int    InpSwingLookbackBars     = 60;          // how far back to search f
 input int    InpStructureBufferPoints = 50;          // buffer beyond the swing level (points)
 
 //==================================================================
+//  Trade management: profit-lock (second-stage protective stop)
+//
+//  Optional. Once profit reaches InpProfitLockTriggerR (which may be
+//  BELOW 1R), locks in InpProfitLockKeepPct% of the running profit by
+//  tightening the stop. Feeds the same never-loosen ratchet as BE and
+//  the trails, so it protects that % of the PEAK profit reached.
+//  OFF by default -- existing behaviour is unchanged until enabled.
+//  Caveat: locking a large % of a SMALL profit places the stop close
+//  to price, so it tends to exit early on noise. A/B test before live.
+//==================================================================
+input bool   InpUseProfitLock         = false;       // enable the second-stage profit-lock
+input double InpProfitLockTriggerR    = 0.3;         // arm once profit reaches this R-multiple
+input double InpProfitLockKeepPct     = 75.0;        // protect this % of the running profit
+
+//==================================================================
 //  Execution
 //==================================================================
 input int    InpDeviationPoints       = 20;          // max slippage for market orders (points)

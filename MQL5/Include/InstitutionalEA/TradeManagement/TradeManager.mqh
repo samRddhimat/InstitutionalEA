@@ -18,6 +18,7 @@
 #include <InstitutionalEA/TradeManagement/BreakEven.mqh>
 #include <InstitutionalEA/TradeManagement/TrailingStop.mqh>
 #include <InstitutionalEA/TradeManagement/StructureTrail.mqh>
+#include <InstitutionalEA/TradeManagement/ProfitLock.mqh>
 #include <InstitutionalEA/Config/Inputs.mqh>
 
 class CTradeManager
@@ -30,6 +31,8 @@ private:
    double m_trailStartR, m_trailAtrMult;
    ENUM_TRAIL_MODE m_trailMode;
    int    m_swingStrength, m_swingLookback, m_structBufferPts;
+   bool   m_useProfitLock;
+   double m_profitLockTriggerR, m_profitLockKeepPct;
 
 public:
    CTradeManager() { InitParams(); }
@@ -50,6 +53,9 @@ public:
       m_swingStrength  = InpSwingStrength;
       m_swingLookback  = InpSwingLookbackBars;
       m_structBufferPts = InpStructureBufferPoints;
+      m_useProfitLock      = InpUseProfitLock;
+      m_profitLockTriggerR = InpProfitLockTriggerR;
+      m_profitLockKeepPct  = InpProfitLockKeepPct;
    }
 
    //--- explicit values for testing
@@ -58,7 +64,9 @@ public:
                      const bool useTrail, const double trailStartR, const double trailAtrMult,
                      const ENUM_TRAIL_MODE trailMode = TRAIL_ATR,
                      const int swingStrength = 3, const int swingLookback = 60,
-                     const int structBufferPts = 50)
+                     const int structBufferPts = 50,
+                     const bool useProfitLock = false, const double profitLockTriggerR = 0.3,
+                     const double profitLockKeepPct = 75.0)
    {
       m_usePartial   = usePartial;
       m_partialAtR   = partialAtR;
@@ -73,6 +81,9 @@ public:
       m_swingStrength  = swingStrength;
       m_swingLookback  = swingLookback;
       m_structBufferPts = structBufferPts;
+      m_useProfitLock      = useProfitLock;
+      m_profitLockTriggerR = profitLockTriggerR;
+      m_profitLockKeepPct  = profitLockKeepPct;
    }
 
    STradeAction Evaluate(const STradeContext &c)
@@ -132,6 +143,18 @@ public:
                desired   = TighterSL(c.type, desired, st);
                a.reason += "struct-trail; ";
             }
+         }
+      }
+
+      // --- second-stage profit-lock (own trigger, may act below 1R) ---
+      if(m_useProfitLock)
+      {
+         const double pl = CProfitLock::DesiredSL(c, m_profitLockTriggerR,
+                                                  m_profitLockKeepPct / 100.0);
+         if(IsImprovement(c.type, pl, desired) && IsValidStop(c.type, pl, c.currentPrice))
+         {
+            desired   = TighterSL(c.type, desired, pl);
+            a.reason += "profit-lock; ";
          }
       }
 
