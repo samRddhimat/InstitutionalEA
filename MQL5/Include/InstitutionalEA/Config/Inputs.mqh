@@ -222,4 +222,18 @@ input double InpScalpMaxLot           = 0.10;        // hard cap on scalp lot si
 input double InpScalpTakeProfitR      = 1.0;         // TP as a multiple of the scalp's own risk (R)
 input int    InpScalpTimeStopMinutes  = 30;          // force-exit a scalp after N minutes if still open (0=off)
 
+//--- Scalp lane: S2 exits (breakeven) -------------------------------
+input double InpScalpBreakEvenAtR      = 0.3;     // Scalp BE trigger, R-multiple (must be < InpScalpTakeProfitR)
+input int    InpScalpBreakEvenBufferPts = 20;      // Points beyond entry when scalp BE fires
+
+//--- Scalp lane: S3 session-open breakout signal ---------------------
+input bool   InpScalpEnableLondonOpen   = true;    // Trade London session-open breakout
+input bool   InpScalpEnableNewYorkOpen  = true;    // Trade New York session-open breakout
+input int    InpScalpLondonHour         = 9;        // London bell hour (server time, 0-23)
+input int    InpScalpLondonMinute       = 0;        // London bell minute
+input int    InpScalpNewYorkHour        = 13;       // New York bell hour (server time, 0-23)
+input int    InpScalpNewYorkMinute      = 30;       // New York bell minute
+input int    InpScalpRangeMinutes       = 15;       // Opening-range window length, minutes (locked spec)
+input double InpScalpRangeSLBufferPts   = 10;       // Buffer beyond range edge for stop-loss placement
+
 #endif // INSTITUTIONALEA_INPUTS_MQH
