@@ -1,84 +1,162 @@
-InstitutionalEA - MANIFEST
-Generated: 2026-06-22 03:39 UTC
-Total files: 38
+MANIFEST — InstitutionalEA v1.7.0 drop
+========================================
+This delivery contains NEW files + patch-instruction documents only. It
+is not a full repository snapshot. Merge into D:\Repository\EA per
+DIRECTORY_STRUCTURE.md.
 
-Install: unzip so the MQL5/ tree merges into your terminal's MQL5/ data folder.
-Compile: open Experts/InstitutionalEA/InstitutionalEA.mq5 in MetaEditor (F7).
+ROOT DOCS
+---------
+CHANGELOG.md                                    [UPDATED]
+MANIFEST.txt                                     [THIS FILE]
+DIRECTORY_STRUCTURE.md                           [NEW]
 
-FILES:
-  MQL5/Experts/InstitutionalEA/InstitutionalEA.mq5
-      MAIN EA. OnInit/OnTick/OnDeinit/OnTradeTransaction orchestrator wiring every subsystem.
-  MQL5/Include/InstitutionalEA/Config/Inputs.mqh
-      All input parameters in one place (single source of truth).
-  MQL5/Include/InstitutionalEA/Execution/OrderExecutor.mqh
-      Hedging market orders, retries, SL modify, partial close, emergency flatten.
-  MQL5/Include/InstitutionalEA/Execution/TradeTransactionHandler.mqh
-      Confirms exits via OnTradeTransaction; logs realized P&L.
-  MQL5/Include/InstitutionalEA/Logging/Dashboard.mqh
-      On-chart live readout of all states.
-  MQL5/Include/InstitutionalEA/Logging/Logger.mqh
-      Structured event logging to Experts tab + CSV (DB-swappable sink).
-  MQL5/Include/InstitutionalEA/Market/MarketState.mqh
-      Execution-quality state machine: NORMAL/COOLDOWN with hysteresis re-arm.
-  MQL5/Include/InstitutionalEA/Market/SlippageMonitor.mqh
-      Rolling-window detector of poor fills; feeds MarketState cooldown.
-  MQL5/Include/InstitutionalEA/Market/SpreadFilter.mqh
-      Rolling-average spread-ratio calculator.
-  MQL5/Include/InstitutionalEA/Market/VolatilityFilter.mqh
-      ATR ratio and candle-expansion ratio calculators.
-  MQL5/Include/InstitutionalEA/Permission/PermissionLayer.mqh
-      The chokepoint: combines Risk+Market+Session into open/manage/close permissions.
-  MQL5/Include/InstitutionalEA/Risk/ExposureTracker.mqh
-      Live per-symbol and portfolio open-risk measurement.
-  MQL5/Include/InstitutionalEA/Risk/PositionSizing.mqh
-      Layered MIN() position-sizing pipeline (risk/lot-cap/margin/exposure/vol floor).
-  MQL5/Include/InstitutionalEA/Risk/RiskState.mqh
-      Drawdown-tier state machine (NORMAL/WARNING/SOFT/HARD + daily lock).
-  MQL5/Include/InstitutionalEA/Session/SessionState.mqh
-      OPEN/CLOSED by server time; blocks low-liquidity/weekend windows.
-  MQL5/Include/InstitutionalEA/Signal/ISignalEngine.mqh
-      Strategy interface + ENUM_SIGNAL (NONE/BUY/SELL).
-  MQL5/Include/InstitutionalEA/Signal/IndicatorCache.mqh
-      Indicator handle cache (MA/ADX/RSI/Bands) keyed by symbol/tf/params.
-  MQL5/Include/InstitutionalEA/Signal/MyStrategy.mqh
-      Regime router: picks Trend or Range strategy by ADX; the live signal source.
-  MQL5/Include/InstitutionalEA/Signal/RangeStrategy.mqh
-      Range mode: M15 Bollinger band + RSI mean-reversion entry.
-  MQL5/Include/InstitutionalEA/Signal/RegimeDetector.mqh
-      TREND/RANGE state machine from ADX, with hysteresis band.
-  MQL5/Include/InstitutionalEA/Signal/TrendFilter.mqh
-      Static helpers: EMA200 trend direction + ADX read.
-  MQL5/Include/InstitutionalEA/Signal/TrendStrategy.mqh
-      Trend mode: H4 EMA200 direction + M15 RSI pullback entry.
-  MQL5/Include/InstitutionalEA/TradeManagement/BreakEven.mqh
-      Break-even stop logic (pure decision).
-  MQL5/Include/InstitutionalEA/TradeManagement/PartialClose.mqh
-      Partial-close decision (fraction of initial volume at an R-multiple).
-  MQL5/Include/InstitutionalEA/TradeManagement/PositionRegistry.mqh
-      Per-ticket memory: initial risk/volume + partial/BE flags.
-  MQL5/Include/InstitutionalEA/TradeManagement/StructureTrail.mqh
-      Support/resistance (swing-pivot) trailing-stop logic (pure decision).
-  MQL5/Include/InstitutionalEA/TradeManagement/TradeManager.mqh
-      Sequences partial/BE/trail into one action; enforces the never-loosen SL ratchet.
-  MQL5/Include/InstitutionalEA/TradeManagement/TradeTypes.mqh
-      Shared structs (STradeContext/STradeAction) + SL-ratchet helpers.
-  MQL5/Include/InstitutionalEA/TradeManagement/TrailingStop.mqh
-      ATR trailing-stop logic (pure decision).
-  MQL5/Scripts/InstitutionalEA/Tests/Test_Logger.mq5
-      Test: writes sample CSV rows to confirm logging plumbing.
-  MQL5/Scripts/InstitutionalEA/Tests/Test_MarketState.mq5
-      Unit test (synthetic): cooldown/hysteresis. Expect 14/14.
-  MQL5/Scripts/InstitutionalEA/Tests/Test_PermissionLayer.mq5
-      Unit test (synthetic): permission truth table. Expect 19/19.
-  MQL5/Scripts/InstitutionalEA/Tests/Test_PositionSizing.mq5
-      Inspection (live): sizing pipeline constraints. Run on a liquid symbol.
-  MQL5/Scripts/InstitutionalEA/Tests/Test_RegimeDetector.mq5
-      Unit test (synthetic): regime hysteresis. Expect 8/8.
-  MQL5/Scripts/InstitutionalEA/Tests/Test_RiskState.mq5
-      Unit test (synthetic): RiskState transitions. Expect 23/23.
-  MQL5/Scripts/InstitutionalEA/Tests/Test_SessionState.mq5
-      Unit test (synthetic): session/liquidity windows. Expect 17/17.
-  MQL5/Scripts/InstitutionalEA/Tests/Test_SignalEngine.mq5
-      Inspection (live): regime + indicators + signals. Run on a liquid symbol.
-  MQL5/Scripts/InstitutionalEA/Tests/Test_TradeManagement.mq5
-      Unit test (synthetic): partial/BE/trail lifecycle + ratchet. Expect 12/12.
+PATCH INSTRUCTIONS (apply by hand to existing files — not drop-in code)
+------------------------------------------------------------------------
+PATCH_Inputs.mqh.txt              -> Config\Inputs.mqh
+PATCH_ExposureTracker.mqh.txt     -> Risk\ExposureTracker.mqh
+PATCH_InstitutionalEA.mq5.txt     -> Experts\InstitutionalEA\InstitutionalEA.mq5
+                                      (now includes full ScalpSizing wiring)
+
+NEW SOURCE FILES (complete, ready to compile)
+-----------------------------------------------
+MQL5\Include\InstitutionalEA\Scalp\ScalpTypes.mqh
+   - Rebuilt from scratch - found missing from repo entirely. Minimal:
+     ENUM_SCALP_SESSION, ENUM_SCALP_SIGNAL, signal-to-type helper. Reuses
+     TradeManagement\TradeTypes.mqh's STradeContext/STradeAction rather
+     than duplicating that vocabulary.
+   - Depends on: TradeManagement\TradeTypes.mqh (existing).
+
+MQL5\Include\InstitutionalEA\Scalp\ScalpExits.mqh
+   - S2: fixed-TP + time-stop + scalp-specific BreakEven exit logic.
+     Consumes STradeContext, returns STradeAction.
+   - Depends on: ScalpTypes.mqh, TradeTypes.mqh.
+
+MQL5\Include\InstitutionalEA\Scalp\ScalpBreakoutSignal.mqh
+   - S3: session-open breakout signal (London/NY, 15-min range,
+     TrendFilter-aligned direction only, one-shot per session).
+   - Depends on: ScalpTypes.mqh.
+
+MQL5\Include\InstitutionalEA\Scalp\ScalpManager.mqh
+   - S4: per-tick orchestration of S2+S3. EvaluateEntry() returns a
+     ScalpEntryRequest using the +1/-1 'type' convention. EvaluateManage()
+     takes an STradeContext, returns an STradeAction.
+   - Depends on: ScalpTypes.mqh, ScalpBreakoutSignal.mqh, ScalpExits.mqh,
+     TradeTypes.mqh.
+
+MQL5\Include\InstitutionalEA\Scalp\ScalpSizing.mqh
+   - Standalone scalp-lane position sizing. Supports both
+     InpScalpSizeMode values (fixed-lot, risk-pct). Calls
+     ExposureTracker.CombinedSymbolRiskMoney() directly to enforce the
+     shared cross-lane risk cap using REAL MONEY (OrderCalcProfit-based,
+     identical formula to the main lane's SymbolRiskMoney() - not an
+     approximation). Final lots = MIN(mode-based, remaining-risk-money-
+     capacity, InpScalpMaxLot), rounded down to broker volume step,
+     clamped to symbol min/max.
+   - REVISED after ExposureTracker.mqh's real source was reviewed -
+     superseded an earlier draft that used an entryPrice-based proxy.
+   - Depends on: ScalpTypes.mqh.
+
+NEW TEST SCRIPTS (synthetic-value unit tests, run via Scripts menu)
+----------------------------------------------------------------------
+MQL5\Scripts\InstitutionalEA\Tests\Test_ScalpExits.mq5          (9 cases)
+MQL5\Scripts\InstitutionalEA\Tests\Test_ScalpBreakoutSignal.mq5 (8 cases)
+MQL5\Scripts\InstitutionalEA\Tests\Test_ScalpManager.mq5        (6 cases)
+MQL5\Scripts\InstitutionalEA\Tests\Test_ScalpSizing.mq5         (11 cases) [REVISED]
+   - Covers: fixed-lot mode, max-lot capping, risk-pct calculation,
+     combined RISK-MONEY capping (both sizing modes), zero-capacity
+     edge case, volume-step rounding (down, never up), below-minimum
+     and above-maximum broker volume clamping, invalid SL distance, and
+     a wider-SL-distance sanity case confirming riskPerLot scales
+     correctly with SL distance.
+   - Test values redesigned around the fixture's actual riskPerLot
+     ($500/lot) rather than arbitrary exposure-unit numbers, after the
+     real-money rebuild.
+
+TOTAL UNIT TEST CASES THIS DROP: 34 (9+8+6+11)
+CONFIRMED PASSING (user-reported, live MetaEditor compile): 40/40 across
+ScalpExits/ScalpBreakoutSignal/ScalpManager, and 13/13 against the FIRST
+(proxy-based) version of Test_ScalpSizing.mq5. Test_ScalpSizing.mq5 has
+since been REVISED (real-money formula, new test values) and has NOT
+yet been re-run — confirm its 11 cases pass before proceeding.
+
+KNOWN GAP — PositionSizing.mqh's own call site needs manual updating
+------------------------------------------------------------------------
+ExposureTracker.CombinedSymbolRiskMoney() now exists (real source
+reviewed, patch rewritten to match exactly) and ScalpSizing.mqh uses it
+correctly. The remaining gap: if PositionSizing.mqh's existing
+InpMaxSymbolRiskPct check currently calls SymbolRiskMoney(symbol,
+InpMagicNumber) — main magic only — it still needs updating to call
+CombinedSymbolRiskMoney(symbol, InpMagicNumber, InpScalpMagicBase)
+instead, so the MAIN lane also sees scalp's open risk. Without this, only
+the scalp lane respects the shared cap; trend/range would still size as
+if scalp didn't exist. Not done here — PositionSizing.mqh's source was
+not available to verify the exact existing call site. See
+PATCH_ExposureTracker.mqh.txt, "Call sites that need this", item 2.
+
+EXISTING FILES REFERENCED BUT NOT MODIFIED OR INCLUDED IN THIS ZIP
+---------------------------------------------------------------------
+TradeManagement\TradeTypes.mqh  (existing — confirmed present; STradeContext/
+                                  STradeAction/ProfitR/TighterSL/
+                                  IsImprovement/IsValidStop reused as-is)
+Risk\PositionSizing.mqh        (existing — NOT modified by this drop;
+                                 needs one call-site change per the Known
+                                 Gap above; source not available to make
+                                 this edit directly)
+Risk\ExposureTracker.mqh       (existing — CONFIRMED real source reviewed
+                                 this update; gains SymbolRiskMoneyMulti(),
+                                 CombinedSymbolRiskMoney(),
+                                 CombinedSymbolRiskPercent() per
+                                 PATCH_ExposureTracker.mqh.txt, which is
+                                 now an exact diff against the real file,
+                                 not a guess)
+Risk\RiskState.mqh             (existing — unchanged)
+Signal\TrendFilter.mqh         (existing — read-only consumption via a
+                                 bias-query call in the OnTick patch)
+TradeManagement\* (BreakEven, TrailingStop, StructureTrail, ProfitLock,
+                    PartialClose, TradeManager)
+                                (existing — completely unchanged)
+Execution\OrderExecutor.mqh    (existing — unchanged; consumes
+                                 STradeAction and the final sized lot via
+                                 whatever existing function already
+                                 applies these for trend/range tickets)
+Permission\PermissionLayer.mqh (existing — unchanged; gates both lanes'
+                                 new entries)
+
+INPUT COUNT CHANGE
+-------------------
++10 new inputs added (see PATCH_Inputs.mqh.txt) — unchanged from prior
+update, no new inputs required for ScalpSizing.mqh (InpScalpSizeMode,
+InpScalpFixedLot, InpScalpRiskPct, InpScalpMaxLot all already existed
+per the v1.6.0 handoff / test reports, and InpMaxSymbolRiskPct already
+exists as the shared cap input):
+  InpScalpBreakEvenAtR, InpScalpBreakEvenBufferPts,
+  InpScalpEnableLondonOpen, InpScalpEnableNewYorkOpen,
+  InpScalpLondonHour, InpScalpLondonMinute,
+  InpScalpNewYorkHour, InpScalpNewYorkMinute,
+  InpScalpRangeMinutes, InpScalpRangeSLBufferPts
+
+POST-MERGE CHECKLIST
+----------------------
+[ ] Create MQL5\Include\InstitutionalEA\Scalp\ subfolder if not present
+[ ] Copy 5 new Scalp\*.mqh files in (ScalpTypes, ScalpExits,
+    ScalpBreakoutSignal, ScalpManager, ScalpSizing)
+[ ] Copy 4 new Test_*.mq5 files into Scripts\InstitutionalEA\Tests\
+[ ] Apply PATCH_Inputs.mqh.txt to Config\Inputs.mqh (likely already
+    done — confirmed compiling against these inputs already)
+[ ] Apply PATCH_ExposureTracker.mqh.txt to Risk\ExposureTracker.mqh
+    (now an exact diff against your real source, not a guess)
+[ ] Compile (F7) — new Scalp files + Inputs.mqh + ExposureTracker
+    changes, BEFORE touching InstitutionalEA.mq5
+[ ] Run all 4 new Test_*.mq5 scripts. ScalpExits/ScalpBreakoutSignal/
+    ScalpManager already confirmed 40/40 passing. Test_ScalpSizing.mq5
+    was REVISED (real-money formula) and needs a fresh run — confirm
+    its 11 cases pass.
+[ ] Update PositionSizing.mqh's own InpMaxSymbolRiskPct call site to use
+    CombinedSymbolRiskMoney() instead of SymbolRiskMoney() with only the
+    main magic (see Known Gap) — required so BOTH lanes respect the
+    shared cap, not just scalp.
+[ ] Apply PATCH_InstitutionalEA.mq5.txt to the main EA file
+[ ] Compile (F7) again — full EA
+[ ] git add -A && git commit && git push
+[ ] Re-confirm CHANGELOG.md/MANIFEST.txt reflect final state if any
+    adaptation was needed during merge
