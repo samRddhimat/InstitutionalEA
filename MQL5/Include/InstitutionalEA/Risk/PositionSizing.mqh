@@ -112,7 +112,8 @@ private:
    double SymbolExposureLot(const string symbol, const double equity,
                             const double lossPerLot)
    {
-      const double curPct = m_exposure.SymbolRiskPercent(symbol, InpMagicNumber, equity);
+      const double curPct = m_exposure.CombinedSymbolRiskPercent(
+                          symbol, InpMagicNumber, InpScalpMagicBase, equity);
       const double remainPct = InpMaxSymbolRiskPct - curPct;
       if(remainPct <= 0.0) return 0.0; // no room at all
       if(lossPerLot  <= 0.0) return -1.0;
@@ -123,7 +124,7 @@ private:
    //--- lot that consumes the remaining portfolio risk budget
    double PortfolioExposureLot(const double equity, const double lossPerLot)
    {
-      const double curPct = m_exposure.PortfolioRiskPercent(InpMagicNumber, equity);
+      const double curPct = m_exposure.CombinedPortfolioRiskPercent(InpMagicNumber, InpScalpMagicBase, equity);
       const double remainPct = InpMaxPortfolioRiskPct - curPct;
       if(remainPct <= 0.0) return 0.0;
       if(lossPerLot  <= 0.0) return -1.0;
