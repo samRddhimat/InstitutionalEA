@@ -49,7 +49,8 @@ input int    InpDrawdownRefPeriodDays = 7;          // Drawdown reference peak r
 //==================================================================
 //  Volatility (ATR)
 //==================================================================
-input ENUM_TIMEFRAMES InpATRTimeframe = PERIOD_CURRENT; // Timeframe for ATR
+//input ENUM_TIMEFRAMES InpATRTimeframe = PERIOD_CURRENT; // Timeframe for ATR
+input ENUM_TIMEFRAMES InpATRTimeframe = PERIOD_M15; // Timeframe for ATR (fixed - matches InpEntryTF, independent of chart attachment)
 input int    InpATRPeriod             = 14;         // ATR period
 input double InpStopATRMultiplier     = 2.0;        // Stop distance = ATR * this
 input int    InpATR_MA_Period         = 100;        // ATR baseline (rolling average) period
