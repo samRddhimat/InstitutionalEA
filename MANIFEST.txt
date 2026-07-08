@@ -1,162 +1,32 @@
-MANIFEST — InstitutionalEA v1.7.0 drop
-========================================
-This delivery contains NEW files + patch-instruction documents only. It
-is not a full repository snapshot. Merge into D:\Repository\EA per
-DIRECTORY_STRUCTURE.md.
+MANIFEST — InstitutionalEA v1.8.0
+===================================
+NEW SOURCE FILES (complete, ready to compile):
+MQL5\Include\InstitutionalEA\Signal\IchimokuSignal.mqh
+MQL5\Include\InstitutionalEA\Signal\SignalScorer.mqh
 
-ROOT DOCS
----------
-CHANGELOG.md                                    [UPDATED]
-MANIFEST.txt                                     [THIS FILE]
-DIRECTORY_STRUCTURE.md                           [NEW]
+NEW TEST SCRIPTS:
+MQL5\Scripts\InstitutionalEA\Tests\Test_IchimokuSignal.mq5  (10 cases)
+MQL5\Scripts\InstitutionalEA\Tests\Test_SignalScorer.mq5    (13 cases)
 
-PATCH INSTRUCTIONS (apply by hand to existing files — not drop-in code)
-------------------------------------------------------------------------
-PATCH_Inputs.mqh.txt              -> Config\Inputs.mqh
-PATCH_ExposureTracker.mqh.txt     -> Risk\ExposureTracker.mqh
-PATCH_InstitutionalEA.mq5.txt     -> Experts\InstitutionalEA\InstitutionalEA.mq5
-                                      (now includes full ScalpSizing wiring)
+PATCH INSTRUCTIONS (apply by hand):
+PATCH_Inputs.mqh.txt       -> Config\Inputs.mqh      (7 new inputs)
+PATCH_InstitutionalEA.mq5.txt -> Experts\InstitutionalEA\InstitutionalEA.mq5
 
-NEW SOURCE FILES (complete, ready to compile)
------------------------------------------------
-MQL5\Include\InstitutionalEA\Scalp\ScalpTypes.mqh
-   - Rebuilt from scratch - found missing from repo entirely. Minimal:
-     ENUM_SCALP_SESSION, ENUM_SCALP_SIGNAL, signal-to-type helper. Reuses
-     TradeManagement\TradeTypes.mqh's STradeContext/STradeAction rather
-     than duplicating that vocabulary.
-   - Depends on: TradeManagement\TradeTypes.mqh (existing).
+UNCHANGED FILES:
+Signal\TrendStrategy.mqh, RangeStrategy.mqh, MyStrategy.mqh,
+RegimeDetector.mqh, IndicatorCache.mqh, TrendFilter.mqh —
+all completely untouched. SignalScorer wraps CMyStrategy via
+pointer; TrendStrategy continues to operate identically.
 
-MQL5\Include\InstitutionalEA\Scalp\ScalpExits.mqh
-   - S2: fixed-TP + time-stop + scalp-specific BreakEven exit logic.
-     Consumes STradeContext, returns STradeAction.
-   - Depends on: ScalpTypes.mqh, TradeTypes.mqh.
-
-MQL5\Include\InstitutionalEA\Scalp\ScalpBreakoutSignal.mqh
-   - S3: session-open breakout signal (London/NY, 15-min range,
-     TrendFilter-aligned direction only, one-shot per session).
-   - Depends on: ScalpTypes.mqh.
-
-MQL5\Include\InstitutionalEA\Scalp\ScalpManager.mqh
-   - S4: per-tick orchestration of S2+S3. EvaluateEntry() returns a
-     ScalpEntryRequest using the +1/-1 'type' convention. EvaluateManage()
-     takes an STradeContext, returns an STradeAction.
-   - Depends on: ScalpTypes.mqh, ScalpBreakoutSignal.mqh, ScalpExits.mqh,
-     TradeTypes.mqh.
-
-MQL5\Include\InstitutionalEA\Scalp\ScalpSizing.mqh
-   - Standalone scalp-lane position sizing. Supports both
-     InpScalpSizeMode values (fixed-lot, risk-pct). Calls
-     ExposureTracker.CombinedSymbolRiskMoney() directly to enforce the
-     shared cross-lane risk cap using REAL MONEY (OrderCalcProfit-based,
-     identical formula to the main lane's SymbolRiskMoney() - not an
-     approximation). Final lots = MIN(mode-based, remaining-risk-money-
-     capacity, InpScalpMaxLot), rounded down to broker volume step,
-     clamped to symbol min/max.
-   - REVISED after ExposureTracker.mqh's real source was reviewed -
-     superseded an earlier draft that used an entryPrice-based proxy.
-   - Depends on: ScalpTypes.mqh.
-
-NEW TEST SCRIPTS (synthetic-value unit tests, run via Scripts menu)
-----------------------------------------------------------------------
-MQL5\Scripts\InstitutionalEA\Tests\Test_ScalpExits.mq5          (9 cases)
-MQL5\Scripts\InstitutionalEA\Tests\Test_ScalpBreakoutSignal.mq5 (8 cases)
-MQL5\Scripts\InstitutionalEA\Tests\Test_ScalpManager.mq5        (6 cases)
-MQL5\Scripts\InstitutionalEA\Tests\Test_ScalpSizing.mq5         (11 cases) [REVISED]
-   - Covers: fixed-lot mode, max-lot capping, risk-pct calculation,
-     combined RISK-MONEY capping (both sizing modes), zero-capacity
-     edge case, volume-step rounding (down, never up), below-minimum
-     and above-maximum broker volume clamping, invalid SL distance, and
-     a wider-SL-distance sanity case confirming riskPerLot scales
-     correctly with SL distance.
-   - Test values redesigned around the fixture's actual riskPerLot
-     ($500/lot) rather than arbitrary exposure-unit numbers, after the
-     real-money rebuild.
-
-TOTAL UNIT TEST CASES THIS DROP: 34 (9+8+6+11)
-CONFIRMED PASSING (user-reported, live MetaEditor compile): 40/40 across
-ScalpExits/ScalpBreakoutSignal/ScalpManager, and 13/13 against the FIRST
-(proxy-based) version of Test_ScalpSizing.mq5. Test_ScalpSizing.mq5 has
-since been REVISED (real-money formula, new test values) and has NOT
-yet been re-run — confirm its 11 cases pass before proceeding.
-
-KNOWN GAP — PositionSizing.mqh's own call site needs manual updating
-------------------------------------------------------------------------
-ExposureTracker.CombinedSymbolRiskMoney() now exists (real source
-reviewed, patch rewritten to match exactly) and ScalpSizing.mqh uses it
-correctly. The remaining gap: if PositionSizing.mqh's existing
-InpMaxSymbolRiskPct check currently calls SymbolRiskMoney(symbol,
-InpMagicNumber) — main magic only — it still needs updating to call
-CombinedSymbolRiskMoney(symbol, InpMagicNumber, InpScalpMagicBase)
-instead, so the MAIN lane also sees scalp's open risk. Without this, only
-the scalp lane respects the shared cap; trend/range would still size as
-if scalp didn't exist. Not done here — PositionSizing.mqh's source was
-not available to verify the exact existing call site. See
-PATCH_ExposureTracker.mqh.txt, "Call sites that need this", item 2.
-
-EXISTING FILES REFERENCED BUT NOT MODIFIED OR INCLUDED IN THIS ZIP
----------------------------------------------------------------------
-TradeManagement\TradeTypes.mqh  (existing — confirmed present; STradeContext/
-                                  STradeAction/ProfitR/TighterSL/
-                                  IsImprovement/IsValidStop reused as-is)
-Risk\PositionSizing.mqh        (existing — NOT modified by this drop;
-                                 needs one call-site change per the Known
-                                 Gap above; source not available to make
-                                 this edit directly)
-Risk\ExposureTracker.mqh       (existing — CONFIRMED real source reviewed
-                                 this update; gains SymbolRiskMoneyMulti(),
-                                 CombinedSymbolRiskMoney(),
-                                 CombinedSymbolRiskPercent() per
-                                 PATCH_ExposureTracker.mqh.txt, which is
-                                 now an exact diff against the real file,
-                                 not a guess)
-Risk\RiskState.mqh             (existing — unchanged)
-Signal\TrendFilter.mqh         (existing — read-only consumption via a
-                                 bias-query call in the OnTick patch)
-TradeManagement\* (BreakEven, TrailingStop, StructureTrail, ProfitLock,
-                    PartialClose, TradeManager)
-                                (existing — completely unchanged)
-Execution\OrderExecutor.mqh    (existing — unchanged; consumes
-                                 STradeAction and the final sized lot via
-                                 whatever existing function already
-                                 applies these for trend/range tickets)
-Permission\PermissionLayer.mqh (existing — unchanged; gates both lanes'
-                                 new entries)
-
-INPUT COUNT CHANGE
--------------------
-+10 new inputs added (see PATCH_Inputs.mqh.txt) — unchanged from prior
-update, no new inputs required for ScalpSizing.mqh (InpScalpSizeMode,
-InpScalpFixedLot, InpScalpRiskPct, InpScalpMaxLot all already existed
-per the v1.6.0 handoff / test reports, and InpMaxSymbolRiskPct already
-exists as the shared cap input):
-  InpScalpBreakEvenAtR, InpScalpBreakEvenBufferPts,
-  InpScalpEnableLondonOpen, InpScalpEnableNewYorkOpen,
-  InpScalpLondonHour, InpScalpLondonMinute,
-  InpScalpNewYorkHour, InpScalpNewYorkMinute,
-  InpScalpRangeMinutes, InpScalpRangeSLBufferPts
-
-POST-MERGE CHECKLIST
-----------------------
-[ ] Create MQL5\Include\InstitutionalEA\Scalp\ subfolder if not present
-[ ] Copy 5 new Scalp\*.mqh files in (ScalpTypes, ScalpExits,
-    ScalpBreakoutSignal, ScalpManager, ScalpSizing)
-[ ] Copy 4 new Test_*.mq5 files into Scripts\InstitutionalEA\Tests\
-[ ] Apply PATCH_Inputs.mqh.txt to Config\Inputs.mqh (likely already
-    done — confirmed compiling against these inputs already)
-[ ] Apply PATCH_ExposureTracker.mqh.txt to Risk\ExposureTracker.mqh
-    (now an exact diff against your real source, not a guess)
-[ ] Compile (F7) — new Scalp files + Inputs.mqh + ExposureTracker
-    changes, BEFORE touching InstitutionalEA.mq5
-[ ] Run all 4 new Test_*.mq5 scripts. ScalpExits/ScalpBreakoutSignal/
-    ScalpManager already confirmed 40/40 passing. Test_ScalpSizing.mq5
-    was REVISED (real-money formula) and needs a fresh run — confirm
-    its 11 cases pass.
-[ ] Update PositionSizing.mqh's own InpMaxSymbolRiskPct call site to use
-    CombinedSymbolRiskMoney() instead of SymbolRiskMoney() with only the
-    main magic (see Known Gap) — required so BOTH lanes respect the
-    shared cap, not just scalp.
-[ ] Apply PATCH_InstitutionalEA.mq5.txt to the main EA file
-[ ] Compile (F7) again — full EA
+POST-MERGE CHECKLIST:
+[ ] Copy IchimokuSignal.mqh and SignalScorer.mqh to Signal\ folder
+[ ] Copy both Test_*.mq5 to Scripts\InstitutionalEA\Tests\
+[ ] Apply PATCH_Inputs.mqh.txt (7 new inputs + 2 validation warnings)
+[ ] Compile Signal files standalone first (F7 on IchimokuSignal.mqh)
+[ ] Run Test_IchimokuSignal.mq5 and Test_SignalScorer.mq5
+[ ] Apply PATCH_InstitutionalEA.mq5.txt (6 edits)
+[ ] Compile full EA
+[ ] Backtest InpSignalMode=0 first (should match v1.7.0 exactly)
+[ ] Then test InpSignalMode=1 (Ichimoku only)
+[ ] Then test InpSignalMode=3 (score-based)
 [ ] git add -A && git commit && git push
-[ ] Re-confirm CHANGELOG.md/MANIFEST.txt reflect final state if any
-    adaptation was needed during merge
