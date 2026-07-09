@@ -8,10 +8,13 @@
 //|                                                                   |
 //|  Implements ISignalEngine, so the rest of the EA sees a single    |
 //|  signal source and never knows a regime switch is happening.      |
+//|                                                                   |
+//|  v1.8.1: added DiagEvaluate() pass-through to CTrendStrategy so  |
+//|  InstitutionalEA.mq5 can call g_strategy.DiagEvaluate() for      |
+//|  SignalDecisionLog without needing direct access to m_trend.      |
 //+------------------------------------------------------------------+
 #ifndef INSTITUTIONALEA_MYSTRATEGY_MQH
 #define INSTITUTIONALEA_MYSTRATEGY_MQH
-
 #include <InstitutionalEA/Signal/ISignalEngine.mqh>
 #include <InstitutionalEA/Signal/IndicatorCache.mqh>
 #include <InstitutionalEA/Signal/TrendFilter.mqh>
@@ -19,7 +22,6 @@
 #include <InstitutionalEA/Signal/TrendStrategy.mqh>
 #include <InstitutionalEA/Signal/RangeStrategy.mqh>
 #include <InstitutionalEA/Config/Inputs.mqh>
-
 class CMyStrategy : public ISignalEngine
 {
 private:
@@ -27,7 +29,6 @@ private:
    CRegimeDetector m_regime;
    CTrendStrategy  m_trend;
    CRangeStrategy  m_range;
-
    //--- refresh the regime from the latest H4 ADX (last closed bar)
    void Refresh(const string symbol)
    {
@@ -36,10 +37,8 @@ private:
       if(adx != EMPTY_VALUE)
          m_regime.Update(adx);
    }
-
 public:
    string Name() const override { return "RegimeRouter"; }
-
    ENUM_SIGNAL GetSignal(const string symbol) override
    {
       Refresh(symbol);
@@ -47,7 +46,6 @@ public:
       if(m_regime.IsRange()) return m_range.GetSignal(symbol);
       return SIGNAL_NONE; // UNKNOWN regime
    }
-
    //--- introspection / inspection (no new-bar gate)
    void          RefreshNow(const string symbol) { Refresh(symbol); }
    ENUM_REGIME   Regime()  const { return m_regime.Regime(); }
@@ -56,6 +54,11 @@ public:
    ENUM_SIGNAL   TrendEval(const string symbol) { return m_trend.Evaluate(symbol); }
    ENUM_SIGNAL   RangeEval(const string symbol) { return m_range.Evaluate(symbol); }
 
+   // v1.8.1: pass-through to CTrendStrategy::DiagEvaluate() so
+   // InstitutionalEA.mq5 can capture raw TrendStrategy indicator
+   // values for SignalDecisionLog without direct m_trend access
+   STrendDiag    DiagEvaluate(const string symbol) { return m_trend.DiagEvaluate(symbol); }
+
    void Deinit() override
    {
       m_trend.Deinit();
@@ -63,5 +66,4 @@ public:
       m_cache.ReleaseAll();
    }
 };
-
 #endif // INSTITUTIONALEA_MYSTRATEGY_MQH

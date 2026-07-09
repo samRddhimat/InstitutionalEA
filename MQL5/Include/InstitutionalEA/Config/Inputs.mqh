@@ -214,7 +214,7 @@ input group "=== Logging ==="
 input bool   InpLogToCSV              = true;         // also write events to a CSV file
 input string InpCSVPrefix             = "InstitutionalEA";  // log filename prefix (symbol+TF+time appended)
 input bool   InpDiagnosticLog         = false;        // log a per-bar DIAG row (why no entry) for debugging
-
+input bool   InpSignalDecisionLog     = false; // Log per-bar signal decisions to CSV (SignalDecisions_*.csv)
 //==================================================================
 //  SCALP LANE (parallel to the swing system, shared risk brain)
 //
