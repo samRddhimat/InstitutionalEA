@@ -1,4 +1,4 @@
-//+------------------------------------------------------------------+
+﻿//+------------------------------------------------------------------+
 //|                                              InstitutionalEA.mq5  |
 //|        Main orchestrator: wires every subsystem into one EA.      |
 //|                                                                   |
@@ -32,6 +32,7 @@
 #include <InstitutionalEA/Session/SessionState.mqh>
 #include <InstitutionalEA/Permission/PermissionLayer.mqh>
 #include <InstitutionalEA/Signal/MyStrategy.mqh>
+#include <InstitutionalEA/Signal/TrendStrategy.mqh>
 #include <InstitutionalEA/Signal/IchimokuSignal.mqh>
 #include <InstitutionalEA/Signal/SignalScorer.mqh>
 #include <InstitutionalEA/TradeManagement/TradeManager.mqh>
@@ -40,12 +41,14 @@
 #include <InstitutionalEA/Execution/TradeTransactionHandler.mqh>
 #include <InstitutionalEA/Logging/Logger.mqh>
 #include <InstitutionalEA/Logging/Dashboard.mqh>
+#include <InstitutionalEA/Logging/SignalDecisionLog.mqh>
 #include <InstitutionalEA/Scalp/ScalpManager.mqh>
 #include <InstitutionalEA/Scalp/ScalpSizing.mqh>
 
 //--- subsystems
 CLogger                  g_log;
 CDashboard               g_dash;
+CSignalDecisionLog       g_signalLog;
 CRiskState               g_risk;
 CExposureTracker         g_exposure;
 CPositionSizing          g_sizing;
@@ -441,7 +444,7 @@ int OnInit()
 
    // --- Ichimoku signal engine + scorer (v1.8.0) ---
    if(!g_ichimoku.Init(_Symbol,
-                        InpIchimokuEntryTF, InpIchimokuCloudTF,
+                        InpIchimokuEntryTF,
                         InpIchimokuTenkan, InpIchimokuKijun,
                         InpIchimokuSenkouB, InpIchimokuDisplacement,
                         InpIchimokuNearPct))
@@ -452,11 +455,8 @@ int OnInit()
    else
    {
       g_scorer.Init(GetPointer(g_strategy), GetPointer(g_ichimoku), InpSignalMode);
-      // Attach Ichimoku indicators to chart so lines are visible
-      // Entry TF (M15) on main chart pane (subwindow 0)
-      ChartIndicatorAdd(0, 0, g_ichimoku.GetEntryHandle());
-      // Cloud TF (H4) on separate subwindow (1) to avoid visual clutter
-      ChartIndicatorAdd(0, 1, g_ichimoku.GetCloudHandle());
+      // Attach Ichimoku to chart so lines are visible (single M15 handle)
+      ChartIndicatorAdd(0, 0, g_ichimoku.GetHandle());
    }
 
    // --- Validation warnings ---
@@ -481,6 +481,7 @@ int OnInit()
       Print("WARNING: InpIchimokuNearPct should be between 0.001 and 0.1 (0.1% to 10%).");
 
    g_log.Note("INIT", _Symbol, StringFormat("EA started, SignalMode=%d", InpSignalMode));
+   g_signalLog.Init(_Symbol, InpSignalDecisionLog);
    return INIT_SUCCEEDED;
 }
 
@@ -492,6 +493,7 @@ void OnDeinit(const int reason)
    g_sizing.Deinit();
    g_vol.Deinit();
    g_ichimoku.Deinit();
+   g_signalLog.Deinit();
    if(g_atrHandle != INVALID_HANDLE) IndicatorRelease(g_atrHandle);
    g_log.Note("DEINIT", _Symbol, "EA stopped (reason " + IntegerToString(reason) + ")");
    g_log.Deinit();
@@ -568,6 +570,25 @@ void OnTick()
             SignalToString(g_strategy.RangeEval(symbol)),
             InpSignalMode);
          g_log.Note("DIAG", symbol, diag);
+
+         // Signal decision log — captures raw indicator values from both
+         // engines this bar for visual chart simulation/verification
+         // Gated on InpSignalDecisionLog (independent of InpDiagnosticLog)
+         if(InpSignalDecisionLog)
+         {
+            STrendDiag trendDiag = g_strategy.DiagEvaluate(symbol);
+            IchimokuValues ichiVals;
+            IchimokuSignalResult ichiRes = g_ichimoku.GetScoredSignalWithValues(symbol, ichiVals);
+            ScoredSignalResult scoredRes = g_scorer.Evaluate(symbol);
+
+            g_signalLog.Evaluate(symbol, now,
+                                  trendDiag.emaDir, trendDiag.rsi1, trendDiag.rsi2,
+                                  trendDiag.signal,
+                                  ichiVals,
+                                  ichiRes,
+                                  scoredRes,
+                                  InpSignalMode);
+         }
       }
    }
 
