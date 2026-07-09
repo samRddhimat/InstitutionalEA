@@ -1,18 +1,18 @@
 //+------------------------------------------------------------------+
 //| IchimokuSignal.mqh                                                |
-//| InstitutionalEA v1.8.0 - Ichimoku Kinko Hyo signal engine        |
+//| InstitutionalEA v1.8.1 - Ichimoku Kinko Hyo signal engine        |
 //|                                                                   |
-//| Responsibility: evaluate Ichimoku entry conditions and return a   |
-//| scored signal. Pure logic - no order placement.                   |
-//|                                                                   |
-//| Multi-timeframe design (locked spec):                             |
-//|   Entry TF (M15): Tenkan/Kijun crossover + Chikou free space      |
-//|   Cloud TF  (H4): Price vs cloud location (direction + score)     |
+//| REVISED v1.8.1: switched from multi-timeframe (M15 entry + H4    |
+//| cloud) to SINGLE timeframe (M15 only). The H4 cloud introduced   |
+//| a lag problem — H4 cloud reflected conditions up to 8 days old,  |
+//| causing Ichimoku to point the wrong direction during fast         |
+//| reversals. Single M15 keeps all components (TK cross, Chikou,    |
+//| cloud) on the same timeframe as the entry decision.               |
 //|                                                                   |
 //| Signal conditions (ALL must be true to produce a signal):         |
-//|   1. Tenkan/Kijun crossover on entry TF (bullish or bearish)      |
-//|   2. Chikou span in free space on entry TF (not inside cloud)     |
-//|   3. Price location vs H4 cloud determines direction + score:     |
+//|   1. Tenkan/Kijun crossover on M15 (bullish or bearish)          |
+//|   2. Chikou span in free space on M15 (not inside cloud)         |
+//|   3. Price location vs M15 cloud — direction + score:            |
 //|      - Above cloud far  (>1% above): BUY,  score=90              |
 //|      - Above cloud near (<=1% above): BUY,  score=60             |
 //|      - Below cloud near (<=1% below): SELL, score=60             |
@@ -24,11 +24,8 @@
 //|   60 = moderate confirmation (price near cloud edge)              |
 //|    0 = no signal                                                   |
 //|                                                                   |
-//| Unit-testable: all indicator reads are injected as explicit       |
-//| values rather than called directly inside signal logic functions, |
+//| Unit-testable: EvaluateSignal() takes injected IchimokuValues     |
 //| so synthetic values can drive tests without a live terminal.      |
-//| The Init()/GetSignal() public interface handles real indicator     |
-//| reads; EvaluateSignal() is the pure-logic testable core.          |
 //+------------------------------------------------------------------+
 #ifndef INSTITUTIONALEA_ICHIMOKU_SIGNAL_MQH
 #define INSTITUTIONALEA_ICHIMOKU_SIGNAL_MQH
@@ -37,23 +34,24 @@
 
 //+------------------------------------------------------------------+
 //| Raw Ichimoku values for one evaluation point                      |
-//| Passed explicitly so logic is testable with synthetic values      |
 //+------------------------------------------------------------------+
 struct IchimokuValues
 {
-   // Entry TF (M15) - current and previous bar
-   double tenkanCur;    // Tenkan-sen current bar
-   double tenkanPrev;   // Tenkan-sen previous bar
-   double kijunCur;     // Kijun-sen current bar
-   double kijunPrev;    // Kijun-sen previous bar
-   double chikouCur;    // Chikou span current (= close shifted back 26 bars)
-   double cloudTopAtChikou;   // cloud top at Chikou's position
-   double cloudBottomAtChikou;// cloud bottom at Chikou's position
+   // M15 Tenkan/Kijun - current and previous bar
+   double tenkanCur;
+   double tenkanPrev;
+   double kijunCur;
+   double kijunPrev;
 
-   // Cloud TF (H4) - for price location scoring
-   double currentPrice; // current price (ask or bid)
-   double cloudTopH4;   // Senkou A or B whichever is higher on H4
-   double cloudBottomH4;// Senkou A or B whichever is lower on H4
+   // M15 Chikou span and cloud at Chikou's position
+   double chikouCur;
+   double cloudTopAtChikou;
+   double cloudBottomAtChikou;
+
+   // M15 cloud at current bar - for price location scoring
+   double currentPrice;
+   double cloudTop;    // MathMax(SenkouA, SenkouB) at current bar
+   double cloudBottom; // MathMin(SenkouA, SenkouB) at current bar
 
    // Near/far threshold
    double nearThresholdPct; // e.g. 0.01 = 1%
@@ -64,9 +62,9 @@ struct IchimokuValues
 //+------------------------------------------------------------------+
 struct IchimokuSignalResult
 {
-   ENUM_SIGNAL signal;  // SIGNAL_BUY, SIGNAL_SELL, SIGNAL_NONE
-   int         score;   // 0, 60, or 90
-   string      reason;  // human-readable explanation for logging
+   ENUM_SIGNAL signal;
+   int         score;
+   string      reason;
 
    void Clear()
    {
@@ -77,76 +75,63 @@ struct IchimokuSignalResult
 };
 
 //+------------------------------------------------------------------+
-//| CIchimokuSignal                                                    |
+//| CIchimokuSignal - single timeframe M15                            |
 //+------------------------------------------------------------------+
 class CIchimokuSignal : public ISignalEngine
 {
 private:
-   // Indicator handles
-   int    m_handleEntryTF;   // Ichimoku on entry TF (M15)
-   int    m_handleCloudTF;   // Ichimoku on cloud TF (H4)
-
-   // Parameters
-   ENUM_TIMEFRAMES m_entryTF;
-   ENUM_TIMEFRAMES m_cloudTF;
-   int    m_tenkan;
-   int    m_kijun;
-   int    m_senkouB;
-   int    m_displacement;
-   double m_nearThresholdPct;
-
-   string m_symbol;
+   int             m_handle;          // single Ichimoku handle (M15)
+   ENUM_TIMEFRAMES m_tf;              // M15
+   int             m_tenkan;
+   int             m_kijun;
+   int             m_senkouB;
+   int             m_displacement;
+   double          m_nearThresholdPct;
+   string          m_symbol;
 
    //-------------------------------------------------------------------
-   // Read Ichimoku values from live indicators into an IchimokuValues
-   // struct. Returns false if data is unavailable.
+   // Read all Ichimoku values from the single M15 handle
    //-------------------------------------------------------------------
    bool ReadValues(const string symbol, IchimokuValues &v) const
    {
       v.nearThresholdPct = m_nearThresholdPct;
 
-      // --- Entry TF: Tenkan, Kijun, Chikou --------------------------
-      double tenkan[], kijun[], senkouA_entry[], senkouB_entry[], chikou[];
-      ArraySetAsSeries(tenkan,        true);
-      ArraySetAsSeries(kijun,         true);
-      ArraySetAsSeries(senkouA_entry, true);
-      ArraySetAsSeries(senkouB_entry, true);
-      ArraySetAsSeries(chikou,        true);
+      double tenkan[], kijun[], senkouA[], senkouB[], chikou[];
+      ArraySetAsSeries(tenkan,  true);
+      ArraySetAsSeries(kijun,   true);
+      ArraySetAsSeries(senkouA, true);
+      ArraySetAsSeries(senkouB, true);
+      ArraySetAsSeries(chikou,  true);
 
-      if(CopyBuffer(m_handleEntryTF, 0, 0, 3, tenkan)        < 3) return false;
-      if(CopyBuffer(m_handleEntryTF, 1, 0, 3, kijun)         < 3) return false;
-      if(CopyBuffer(m_handleEntryTF, 2, 0, 3, senkouA_entry) < 3) return false;
-      if(CopyBuffer(m_handleEntryTF, 3, 0, 3, senkouB_entry) < 3) return false;
-      if(CopyBuffer(m_handleEntryTF, 4, 0, 3, chikou)        < 3) return false;
+      if(CopyBuffer(m_handle, 0, 0, 3, tenkan)  < 3) return false;
+      if(CopyBuffer(m_handle, 1, 0, 3, kijun)   < 3) return false;
+      if(CopyBuffer(m_handle, 2, 0, 3, senkouA) < 3) return false;
+      if(CopyBuffer(m_handle, 3, 0, 3, senkouB) < 3) return false;
+      if(CopyBuffer(m_handle, 4, 0, 3, chikou)  < 3) return false;
 
+      // TK cross values
       v.tenkanCur  = tenkan[0];
       v.tenkanPrev = tenkan[1];
       v.kijunCur   = kijun[0];
       v.kijunPrev  = kijun[1];
+
+      // Chikou value
       v.chikouCur  = chikou[0];
 
-      // Cloud at Chikou position (displacement bars back)
-      double chikouCloudA[], chikouCloudB[];
-      ArraySetAsSeries(chikouCloudA, true);
-      ArraySetAsSeries(chikouCloudB, true);
-      if(CopyBuffer(m_handleEntryTF, 2, m_displacement, 2, chikouCloudA) < 2) return false;
-      if(CopyBuffer(m_handleEntryTF, 3, m_displacement, 2, chikouCloudB) < 2) return false;
+      // Cloud at Chikou's position (displacement bars back)
+      double chikouA[], chikouB[];
+      ArraySetAsSeries(chikouA, true);
+      ArraySetAsSeries(chikouB, true);
+      if(CopyBuffer(m_handle, 2, m_displacement, 2, chikouA) < 2) return false;
+      if(CopyBuffer(m_handle, 3, m_displacement, 2, chikouB) < 2) return false;
+      v.cloudTopAtChikou    = MathMax(chikouA[0], chikouB[0]);
+      v.cloudBottomAtChikou = MathMin(chikouA[0], chikouB[0]);
 
-      v.cloudTopAtChikou    = MathMax(chikouCloudA[0], chikouCloudB[0]);
-      v.cloudBottomAtChikou = MathMin(chikouCloudA[0], chikouCloudB[0]);
+      // Cloud at current bar for price location scoring
+      v.cloudTop    = MathMax(senkouA[0], senkouB[0]);
+      v.cloudBottom = MathMin(senkouA[0], senkouB[0]);
 
-      // --- Cloud TF: Senkou A and B for price location --------------
-      double senkouA_cloud[], senkouB_cloud[];
-      ArraySetAsSeries(senkouA_cloud, true);
-      ArraySetAsSeries(senkouB_cloud, true);
-
-      if(CopyBuffer(m_handleCloudTF, 2, 0, 2, senkouA_cloud) < 2) return false;
-      if(CopyBuffer(m_handleCloudTF, 3, 0, 2, senkouB_cloud) < 2) return false;
-
-      v.cloudTopH4    = MathMax(senkouA_cloud[0], senkouB_cloud[0]);
-      v.cloudBottomH4 = MathMin(senkouA_cloud[0], senkouB_cloud[0]);
-
-      // Current price (mid for scoring purposes)
+      // Current mid price
       v.currentPrice = (SymbolInfoDouble(symbol, SYMBOL_BID) +
                         SymbolInfoDouble(symbol, SYMBOL_ASK)) / 2.0;
 
@@ -154,32 +139,28 @@ private:
    }
 
 public:
-   CIchimokuSignal()
-      : m_handleEntryTF(INVALID_HANDLE), m_handleCloudTF(INVALID_HANDLE) {}
+   CIchimokuSignal() : m_handle(INVALID_HANDLE) {}
 
    //-------------------------------------------------------------------
-   // Init - create indicator handles
+   // Init - single TF, no cloud TF parameter
    //-------------------------------------------------------------------
    bool Init(const string symbol,
-             const ENUM_TIMEFRAMES entryTF, const ENUM_TIMEFRAMES cloudTF,
+             const ENUM_TIMEFRAMES tf,
              const int tenkan, const int kijun, const int senkouB,
              const int displacement, const double nearThresholdPct)
    {
       m_symbol           = symbol;
-      m_entryTF          = entryTF;
-      m_cloudTF          = cloudTF;
+      m_tf               = tf;
       m_tenkan           = tenkan;
       m_kijun            = kijun;
       m_senkouB          = senkouB;
       m_displacement     = displacement;
       m_nearThresholdPct = nearThresholdPct;
 
-      m_handleEntryTF = iIchimoku(symbol, entryTF, tenkan, kijun, senkouB);
-      m_handleCloudTF = iIchimoku(symbol, cloudTF, tenkan, kijun, senkouB);
-
-      if(m_handleEntryTF == INVALID_HANDLE || m_handleCloudTF == INVALID_HANDLE)
+      m_handle = iIchimoku(symbol, tf, tenkan, kijun, senkouB);
+      if(m_handle == INVALID_HANDLE)
       {
-         Print("IchimokuSignal: failed to create indicator handles for ", symbol);
+         Print("IchimokuSignal: failed to create handle for ", symbol);
          return false;
       }
       return true;
@@ -187,28 +168,22 @@ public:
 
    void Deinit()
    {
-      if(m_handleEntryTF != INVALID_HANDLE) IndicatorRelease(m_handleEntryTF);
-      if(m_handleCloudTF != INVALID_HANDLE) IndicatorRelease(m_handleCloudTF);
-      m_handleEntryTF = INVALID_HANDLE;
-      m_handleCloudTF = INVALID_HANDLE;
+      if(m_handle != INVALID_HANDLE) IndicatorRelease(m_handle);
+      m_handle = INVALID_HANDLE;
    }
 
-   // Expose handles so OnInit() can attach them to the chart
-   // via ChartIndicatorAdd(), making Ichimoku lines visible
-   int GetEntryHandle() const { return m_handleEntryTF; }
-   int GetCloudHandle()  const { return m_handleCloudTF; }
+   // Expose handle for ChartIndicatorAdd() in OnInit()
+   int GetHandle() const { return m_handle; }
 
    //-------------------------------------------------------------------
-   // EvaluateSignal - PURE LOGIC, fully testable with synthetic values.
-   // This is the testable core — all actual signal logic lives here.
-   // GetSignal() calls this after reading real indicator values.
+   // EvaluateSignal - pure logic, testable with synthetic values
    //-------------------------------------------------------------------
    IchimokuSignalResult EvaluateSignal(const IchimokuValues &v) const
    {
       IchimokuSignalResult result;
       result.Clear();
 
-      // --- Condition 1: Tenkan/Kijun crossover ----------------------
+      // Condition 1: Tenkan/Kijun crossover
       bool bullishCross = (v.tenkanPrev <= v.kijunPrev) && (v.tenkanCur > v.kijunCur);
       bool bearishCross = (v.tenkanPrev >= v.kijunPrev) && (v.tenkanCur < v.kijunCur);
 
@@ -218,81 +193,65 @@ public:
          return result;
       }
 
-      // --- Condition 2: Chikou in free space ------------------------
-      // Free space = Chikou is NOT inside the cloud at its position
+      // Condition 2: Chikou in free space (not inside cloud at its position)
       bool chikouFree = (v.chikouCur > v.cloudTopAtChikou) ||
                          (v.chikouCur < v.cloudBottomAtChikou);
-
       if(!chikouFree)
       {
          result.reason = "Chikou inside cloud (not free space)";
          return result;
       }
 
-      // --- Condition 3: Price vs H4 cloud — direction + score ------
-      if(v.currentPrice > v.cloudTopH4)
+      // Condition 3: Price vs M15 cloud — direction + score
+      if(v.currentPrice > v.cloudTop)
       {
-         // Price above cloud — BUY territory
-         double distPct = (v.currentPrice - v.cloudTopH4) / v.currentPrice;
+         double distPct = (v.currentPrice - v.cloudTop) / v.currentPrice;
          bool isFar = distPct > v.nearThresholdPct;
 
          if(bullishCross)
          {
             result.signal = SIGNAL_BUY;
             result.score  = isFar ? 90 : 60;
-            result.reason = StringFormat("BUY: TK cross, Chikou free, price %.1f%% above H4 cloud (%s)",
+            result.reason = StringFormat("BUY: TK cross, Chikou free, price %.2f%% above M15 cloud (%s)",
                                           distPct * 100.0, isFar ? "FAR" : "NEAR");
          }
          else
          {
-            // Bearish cross but price above cloud — conflicting, skip
-            result.reason = "bearish TK cross but price above H4 cloud — conflicting";
+            result.reason = "bearish TK cross but price above cloud — conflicting";
          }
       }
-      else if(v.currentPrice < v.cloudBottomH4)
+      else if(v.currentPrice < v.cloudBottom)
       {
-         // Price below cloud — SELL territory
-         double distPct = (v.cloudBottomH4 - v.currentPrice) / v.currentPrice;
+         double distPct = (v.cloudBottom - v.currentPrice) / v.currentPrice;
          bool isFar = distPct > v.nearThresholdPct;
 
          if(bearishCross)
          {
             result.signal = SIGNAL_SELL;
             result.score  = isFar ? 90 : 60;
-            result.reason = StringFormat("SELL: TK cross, Chikou free, price %.1f%% below H4 cloud (%s)",
+            result.reason = StringFormat("SELL: TK cross, Chikou free, price %.2f%% below M15 cloud (%s)",
                                           distPct * 100.0, isFar ? "FAR" : "NEAR");
          }
          else
          {
-            // Bullish cross but price below cloud — conflicting, skip
-            result.reason = "bullish TK cross but price below H4 cloud — conflicting";
+            result.reason = "bullish TK cross but price below cloud — conflicting";
          }
       }
       else
       {
-         // Price inside cloud — ambiguous, no trade
-         result.reason = "price inside H4 cloud — no signal";
+         result.reason = "price inside M15 cloud — no signal";
       }
 
       return result;
    }
 
-   //-------------------------------------------------------------------
-   // GetSignal - ISignalEngine interface implementation
-   // Reads live indicator values then calls EvaluateSignal()
-   //-------------------------------------------------------------------
    ENUM_SIGNAL GetSignal(const string symbol) override
    {
       IchimokuValues v;
       if(!ReadValues(symbol, v)) return SIGNAL_NONE;
-      IchimokuSignalResult r = EvaluateSignal(v);
-      return r.signal;
+      return EvaluateSignal(v).signal;
    }
 
-   //-------------------------------------------------------------------
-   // GetScoredSignal - extended interface returning score + reason
-   // Called by SignalScorer for mode 1/2/3 evaluation
-   //-------------------------------------------------------------------
    IchimokuSignalResult GetScoredSignal(const string symbol)
    {
       IchimokuSignalResult r;
@@ -300,6 +259,16 @@ public:
       IchimokuValues v;
       if(!ReadValues(symbol, v)) { r.reason = "indicator data unavailable"; return r; }
       return EvaluateSignal(v);
+   }
+
+   // Returns both raw values AND scored result in one call —
+   // used by SignalDecisionLog to capture what the engine actually read
+   IchimokuSignalResult GetScoredSignalWithValues(const string symbol, IchimokuValues &outValues)
+   {
+      IchimokuSignalResult r;
+      r.Clear();
+      if(!ReadValues(symbol, outValues)) { r.reason = "indicator data unavailable"; return r; }
+      return EvaluateSignal(outValues);
    }
 
    void RefreshNow(const string symbol) { /* indicators update automatically */ }
