@@ -28,7 +28,7 @@ input int    InpMinimumStopPoints     = 150;        // Minimum stop distance (po
 //==================================================================
 input group "=== Risk: exposure limits ==="
 input double InpMaxSymbolRiskPct      = 2.0;        // Max simultaneous open risk per symbol (%)
-input double InpMaxPortfolioRiskPct   = 5.0;        // Max simultaneous open risk across all symbols (%)
+input double InpMaxPortfolioRiskPct   = 7.0;        // Max simultaneous open risk across all symbols (%)
 
 //==================================================================
 //  Risk: drawdown tiers (measured vs. a PERIODIC peak reference)
@@ -215,6 +215,8 @@ input bool   InpLogToCSV              = true;         // also write events to a 
 input string InpCSVPrefix             = "InstitutionalEA";  // log filename prefix (symbol+TF+time appended)
 input bool   InpDiagnosticLog         = false;        // log a per-bar DIAG row (why no entry) for debugging
 input bool   InpSignalDecisionLog     = false; // Log per-bar signal decisions to CSV (SignalDecisions_*.csv)
+input bool   InpTradeLog              = false; // Log full trade lifecycle to tradelog_*.csv (2MB rollover)
+
 //==================================================================
 //  SCALP LANE (parallel to the swing system, shared risk brain)
 //
@@ -276,5 +278,15 @@ input int    InpIchimokuKijun        = 26;    // Ichimoku Kijun-sen period
 input int    InpIchimokuSenkouB      = 52;    // Ichimoku Senkou Span B period
 input int    InpIchimokuDisplacement = 26;    // Ichimoku displacement
 input double InpIchimokuNearPct      = 0.01;  // Near/far cloud threshold (1% = 0.01)
+
+//--- Session trade allowance (v1.8.2) ----------------------------
+input group "=== Session trade allowance ==="
+input int    InpMainLaneLosing       = 3;    // Main lane: max trades when session losing
+input int    InpMainLaneBase         = 7;    // Main lane: max trades base (neutral session)
+input int    InpMainLaneProfitable   = 10;   // Main lane: max trades when session profitable
+input int    InpScalpLaneLosing      = 2;    // Scalp lane: max trades when session losing
+input int    InpScalpLaneBase        = 5;    // Scalp lane: max trades base (neutral session)
+input int    InpScalpLaneProfitable  = 7;    // Scalp lane: max trades when session profitable
+input double InpSessionProfitThreshold = 50.0; // Closed P&L threshold to classify session as profitable ($)
 
 #endif // INSTITUTIONALEA_INPUTS_MQH

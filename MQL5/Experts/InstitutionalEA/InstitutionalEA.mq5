@@ -2,20 +2,10 @@
 //|                                              InstitutionalEA.mq5  |
 //|        Main orchestrator: wires every subsystem into one EA.      |
 //|                                                                   |
-//|  OnTick pipeline (architecture order):                            |
-//|    1. Update account/risk state                                   |
-//|    2. Update market-quality state (filters -> MarketState)        |
-//|    3. Safety gate: if HARD-locked, flatten everything and stop    |
-//|    4. Manage open positions (partial / break-even / trail)        |
-//|    5. New entry: permission -> signal -> size -> execute          |
-//|       5a. Trend/range or Ichimoku (via SignalScorer, InpSignalMode)|
-//|       5b. Scalp (session-open breakout) - evaluated SECOND        |
-//|    6. Render dashboard                                            |
-//|                                                                   |
-//|  v1.7.0: added scalp lane (S2/S3/S4), dual COrderExecutor        |
-//|  v1.8.0: added IchimokuSignal engine + SignalScorer arbitration   |
-//|           layer. InpSignalMode controls which engine(s) fire:     |
-//|           0=TrendOnly 1=IchimokuOnly 2=BothAgree 3=ScoreBased    |
+//|  v1.7.0: scalp lane (S2/S3/S4), dual COrderExecutor              |
+//|  v1.8.0: IchimokuSignal + SignalScorer (InpSignalMode 0-3)        |
+//|  v1.8.1: single M15 Ichimoku, SignalDecisionLog, TradeLog         |
+//|  v1.8.2: SessionTradeAllowance — adaptive per-session trade limit  |
 //+------------------------------------------------------------------+
 #property copyright "InstitutionalEA"
 #property version   "1.00"
@@ -42,6 +32,8 @@
 #include <InstitutionalEA/Logging/Logger.mqh>
 #include <InstitutionalEA/Logging/Dashboard.mqh>
 #include <InstitutionalEA/Logging/SignalDecisionLog.mqh>
+#include <InstitutionalEA/Logging/TradeLog.mqh>
+#include <InstitutionalEA/Session/SessionTradeAllowance.mqh>
 #include <InstitutionalEA/Scalp/ScalpManager.mqh>
 #include <InstitutionalEA/Scalp/ScalpSizing.mqh>
 
@@ -49,6 +41,8 @@
 CLogger                  g_log;
 CDashboard               g_dash;
 CSignalDecisionLog       g_signalLog;
+CTradeLog                g_tradeLog;
+CSessionTradeAllowance   g_allowance;
 CRiskState               g_risk;
 CExposureTracker         g_exposure;
 CPositionSizing          g_sizing;
@@ -66,11 +60,11 @@ COrderExecutor           g_exec;
 CTradeTransactionHandler g_txn;
 CPositionRegistry        g_registry;
 
-//--- scalp lane subsystems (v1.7.0)
-CScalpManager             g_scalpManager;
-CScalpSizing              g_scalpSizing;
-COrderExecutor            g_scalpExecLondon;
-COrderExecutor            g_scalpExecNewYork;
+//--- scalp lane (v1.7.0)
+CScalpManager            g_scalpManager;
+CScalpSizing             g_scalpSizing;
+COrderExecutor           g_scalpExecLondon;
+COrderExecutor           g_scalpExecNewYork;
 
 int    g_atrHandle  = INVALID_HANDLE;
 string g_lastSignal = "none";
@@ -131,7 +125,7 @@ void ManageOpenPositions(const string symbol)
    const double atrPrice = CurrentATR();
    const double point    = SymbolInfoDouble(symbol, SYMBOL_POINT);
 
-   // --- Main lane (trend/range) ---
+   // --- Main lane ---
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
       const ulong t = PositionGetTicket(i);
@@ -168,12 +162,23 @@ void ManageOpenPositions(const string symbol)
       c.beDone        = rec.beDone;
 
       const STradeAction a = g_mgr.Evaluate(c);
+
       if(a.closePortion)
          if(g_exec.ClosePartial(t, a.closeVolume))
             g_registry.SetPartialDone(t);
+
       if(a.modifySL)
          if(g_exec.ModifyStop(t, a.newSL))
+         {
             g_registry.SetBeDone(t);
+            g_tradeLog.LogSLModify(t, a.newSL, InpSignalMode);
+         }
+
+      // Profit lock event detection — log when SL moves into profit territory
+      if(a.modifySL && c.type > 0 && a.newSL > c.entry)
+         g_tradeLog.LogProfitLock(t, a.newSL - c.entry, a.newSL, InpSignalMode);
+      else if(a.modifySL && c.type < 0 && a.newSL < c.entry)
+         g_tradeLog.LogProfitLock(t, c.entry - a.newSL, a.newSL, InpSignalMode);
    }
 
    // --- Scalp lane ---
@@ -225,9 +230,13 @@ void ManageOpenPositions(const string symbol)
          if(sa.closePortion)
             if(execForTicket.ClosePartial(t, sa.closeVolume))
                g_registry.SetPartialDone(t);
+
          if(sa.modifySL)
             if(execForTicket.ModifyStop(t, sa.newSL))
+            {
                g_registry.SetBeDone(t);
+               g_tradeLog.LogSLModify(t, sa.newSL, InpSignalMode);
+            }
       }
    }
 }
@@ -235,8 +244,6 @@ void ManageOpenPositions(const string symbol)
 //+------------------------------------------------------------------+
 void TryNewEntry(const string symbol, const double equity, const double freeMargin)
 {
-   // v1.8.0: SignalScorer arbitrates between TrendStrategy and
-   // IchimokuSignal based on InpSignalMode
    ScoredSignalResult scored = g_scorer.Evaluate(symbol);
    if(scored.signal != SIGNAL_BUY && scored.signal != SIGNAL_SELL)
    {
@@ -244,10 +251,19 @@ void TryNewEntry(const string symbol, const double equity, const double freeMarg
       return;
    }
 
+   // Session trade allowance check (v1.8.2)
+   if(!g_allowance.CanTradeMain())
+   {
+      g_lastSignal = "main lane allowance reached (" +
+                     IntegerToString(g_allowance.MainTradesThisSession()) +
+                     "/" + IntegerToString(g_allowance.MainAllowance()) + " this session)";
+      g_tradeLog.LogNoTrade(g_lastSignal, InpSignalMode);
+      return;
+   }
+
    const bool isBuy = (scored.signal == SIGNAL_BUY);
    const ENUM_ORDER_TYPE ot = isBuy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
 
-   // Log which engine fired and its score
    g_log.Note("SIGNAL", symbol, StringFormat("src=%s score=%d %s",
                scored.source, scored.finalScore, scored.reason));
 
@@ -259,6 +275,8 @@ void TryNewEntry(const string symbol, const double equity, const double freeMarg
    {
       g_lastSignal = SignalToString(scored.signal) + " but no lot (" + reason + ")";
       g_log.Note("ENTRY_SKIP", symbol, g_lastSignal);
+      g_tradeLog.LogNoTrade("signal=" + SignalToString(scored.signal) +
+                             " no_lot=" + reason, InpSignalMode);
       return;
    }
 
@@ -267,16 +285,17 @@ void TryNewEntry(const string symbol, const double equity, const double freeMarg
                                  : SymbolInfoDouble(symbol, SYMBOL_BID);
    const double stopDist = stopPts * point;
    const double sl       = isBuy ? (entryPx - stopDist) : (entryPx + stopDist);
-
-   // Append session tag to comment
-   const string comment = g_tradeComment + "|" + CurrentSessionTag();
+   const string comment  = g_tradeComment + "|" + CurrentSessionTag();
 
    const ulong ticket = g_exec.Open(symbol, isBuy, lot, sl, 0.0, comment);
    if(ticket > 0)
    {
       g_registry.Register(ticket, stopDist, lot);
+      g_allowance.OnMainEntryFilled();
       g_lastSignal = SignalToString(scored.signal) + " filled (" +
                      scored.source + " score=" + IntegerToString(scored.finalScore) + ")";
+      g_tradeLog.LogEntry(ticket, lot, entryPx, sl,
+                          isBuy ? "BUY" : "SELL", InpSignalMode);
    }
 }
 
@@ -285,6 +304,15 @@ void TryScalpEntry(const string symbol, const double equity, const double freeMa
                     const datetime now)
 {
    if(!InpScalpEnable) return;
+
+   // Session scalp allowance check (v1.8.2)
+   if(!g_allowance.CanTradeScalp())
+   {
+      g_lastSignal = "scalp allowance reached (" +
+                     IntegerToString(g_allowance.ScalpTradesThisSession()) +
+                     "/" + IntegerToString(g_allowance.ScalpAllowance()) + " this session)";
+      return;
+   }
 
    const double bid = SymbolInfoDouble(symbol, SYMBOL_BID);
    const double ask = SymbolInfoDouble(symbol, SYMBOL_ASK);
@@ -310,8 +338,7 @@ void TryScalpEntry(const string symbol, const double equity, const double freeMa
    const ENUM_SIGNAL trendSig = g_strategy.TrendEval(symbol);
    const bool trendUp   = (trendSig == SIGNAL_BUY);
    const bool trendDown = (trendSig == SIGNAL_SELL);
-
-   const double point = SymbolInfoDouble(symbol, SYMBOL_POINT);
+   const double point   = SymbolInfoDouble(symbol, SYMBOL_POINT);
 
    ScalpEntryRequest req = g_scalpManager.EvaluateEntry(now, bid, ask, trendUp, trendDown, point);
    if(!req.hasRequest) return;
@@ -347,7 +374,6 @@ void TryScalpEntry(const string symbol, const double equity, const double freeMa
                                    : GetPointer(g_scalpExecNewYork);
 
    const double originalRisk = MathAbs(req.entryPriceRef - req.stopLossPrice);
-
    const ulong ticket = execForEntry.Open(symbol, (req.type > 0), sizingResult.lots,
                                            req.stopLossPrice, req.takeProfitPrice,
                                            req.comment);
@@ -355,9 +381,14 @@ void TryScalpEntry(const string symbol, const double equity, const double freeMa
    {
       g_registry.Register(ticket, originalRisk, sizingResult.lots);
       g_scalpManager.OnEntryFilled(req.session);
+      g_allowance.OnScalpEntryFilled();
       g_lastSignal = "SCALP " + string(req.type > 0 ? "BUY" : "SELL") + " filled (" +
                      sizingResult.limitingFactor + ")";
       g_log.Note("SCALP_ENTRY", symbol, g_lastSignal);
+      g_tradeLog.LogEntry(ticket, sizingResult.lots, req.entryPriceRef,
+                          req.stopLossPrice,
+                          req.type > 0 ? "SCALP_BUY" : "SCALP_SELL",
+                          InpSignalMode);
    }
 }
 
@@ -406,7 +437,19 @@ int OnInit()
 
    g_exec.Init(InpMagicNumber, InpDeviationPoints, InpMaxOrderRetries,
                GetPointer(g_log), GetPointer(g_slip));
-   g_txn.Init(InpMagicNumber, GetPointer(g_log));
+
+   // TradeLog init — gated on InpTradeLog input
+   g_tradeLog.Init(_Symbol, InpTradeLog);
+
+   // Session trade allowance (v1.8.2)
+   g_allowance.Init(InpMainLaneLosing, InpMainLaneBase, InpMainLaneProfitable,
+                     InpScalpLaneLosing, InpScalpLaneBase, InpScalpLaneProfitable,
+                     InpSessionProfitThreshold);
+
+   // Wire TradeTransactionHandler with TradeLog and registry for exit logging
+   g_txn.Init(InpMagicNumber, GetPointer(g_log),
+              GetPointer(g_tradeLog), GetPointer(g_allowance),
+              InpScalpMagicBase, InpSignalMode);
 
    g_atrHandle = iATR(_Symbol, InpATRTimeframe, InpATRPeriod);
    if(g_atrHandle == INVALID_HANDLE)
@@ -417,8 +460,7 @@ int OnInit()
 
    if(!g_exec.IsHedgingAccount())
    {
-      Print("WARNING: account is NOT hedging. This EA is built for hedging accounts; ",
-            "behaviour on a netting account is unsupported.");
+      Print("WARNING: account is NOT hedging. This EA is built for hedging accounts.");
       Alert("InstitutionalEA: non-hedging account detected -- see Experts log.");
    }
 
@@ -442,7 +484,7 @@ int OnInit()
                               GetPointer(g_log), GetPointer(g_slip));
    }
 
-   // --- Ichimoku signal engine + scorer (v1.8.0) ---
+   // --- Ichimoku + SignalScorer (v1.8.0/1.8.1) ---
    if(!g_ichimoku.Init(_Symbol,
                         InpIchimokuEntryTF,
                         InpIchimokuTenkan, InpIchimokuKijun,
@@ -455,33 +497,27 @@ int OnInit()
    else
    {
       g_scorer.Init(GetPointer(g_strategy), GetPointer(g_ichimoku), InpSignalMode);
-      // Attach Ichimoku to chart so lines are visible (single M15 handle)
       ChartIndicatorAdd(0, 0, g_ichimoku.GetHandle());
    }
 
+   // --- Signal decision log (v1.8.1) ---
+   g_signalLog.Init(_Symbol, InpSignalDecisionLog);
+
    // --- Validation warnings ---
    if(InpScalpEnable && InpScalpBreakEvenAtR >= InpScalpTakeProfitR)
-   {
-      Print("WARNING: InpScalpBreakEvenAtR >= InpScalpTakeProfitR - ",
-            "breakeven will rarely trigger before take-profit. Consider ",
-            "lowering InpScalpBreakEvenAtR.");
-   }
+      Print("WARNING: InpScalpBreakEvenAtR >= InpScalpTakeProfitR");
 
    if(InpScalpEnable && !InpScalpEnableLondonOpen && !InpScalpEnableNewYorkOpen)
-   {
-      Print("WARNING: InpScalpEnable=true but both session windows are ",
-            "disabled - scalp lane will never produce a signal.");
-   }
+      Print("WARNING: InpScalpEnable=true but both session windows disabled");
 
    if(InpSignalMode < 0 || InpSignalMode > 3)
-      Print("WARNING: InpSignalMode must be 0-3. Defaulting to 0 (TrendOnly).");
+      Print("WARNING: InpSignalMode must be 0-3");
 
    if((InpSignalMode == 1 || InpSignalMode == 2 || InpSignalMode == 3) &&
       (InpIchimokuNearPct <= 0.0 || InpIchimokuNearPct > 0.1))
-      Print("WARNING: InpIchimokuNearPct should be between 0.001 and 0.1 (0.1% to 10%).");
+      Print("WARNING: InpIchimokuNearPct should be between 0.001 and 0.1");
 
    g_log.Note("INIT", _Symbol, StringFormat("EA started, SignalMode=%d", InpSignalMode));
-   g_signalLog.Init(_Symbol, InpSignalDecisionLog);
    return INIT_SUCCEEDED;
 }
 
@@ -494,6 +530,7 @@ void OnDeinit(const int reason)
    g_vol.Deinit();
    g_ichimoku.Deinit();
    g_signalLog.Deinit();
+   g_tradeLog.Deinit();
    if(g_atrHandle != INVALID_HANDLE) IndicatorRelease(g_atrHandle);
    g_log.Note("DEINIT", _Symbol, "EA stopped (reason " + IntegerToString(reason) + ")");
    g_log.Deinit();
@@ -503,7 +540,6 @@ void OnDeinit(const int reason)
 void OnTick()
 {
    const string symbol = _Symbol;
-
    if(Bars(symbol, InpEntryTF) < 250 || Bars(symbol, InpTrendTF) < 250) return;
 
    const datetime now       = TimeCurrent();
@@ -513,6 +549,9 @@ void OnTick()
 
    // 1. risk state
    g_risk.Update(equity, balance, now);
+
+   // Session allowance update — detects boundary crossings, resets counters
+   g_allowance.Update();
 
    // 2. market-quality state
    const double atrRatio    = g_vol.AtrRatio(symbol);
@@ -536,18 +575,21 @@ void OnTick()
       return;
    }
 
-   // 4. manage open positions (both lanes)
+   // 4. manage open positions
    if(g_perm.CanManageExisting(g_risk))
       ManageOpenPositions(symbol);
 
    // 5. new entry
    if(g_perm.CanOpenNewTrade(g_risk, g_market, g_session, now))
    {
-      // 5a. main lane (SignalScorer routes TrendStrategy/Ichimoku/Both)
       TryNewEntry(symbol, equity, freeMargin);
-
-      // 5b. scalp lane (evaluated second - first-come-first-served)
       TryScalpEntry(symbol, equity, freeMargin, now);
+   }
+   else
+   {
+      // Log why no trade was attempted (once per bar)
+      const string gateReason = g_perm.BlockingGateString(g_risk, g_market, g_session, now);
+      g_tradeLog.LogNoTrade("gate=" + gateReason, InpSignalMode);
    }
 
    // diagnostic heartbeat (once per entry bar)
@@ -571,9 +613,7 @@ void OnTick()
             InpSignalMode);
          g_log.Note("DIAG", symbol, diag);
 
-         // Signal decision log — captures raw indicator values from both
-         // engines this bar for visual chart simulation/verification
-         // Gated on InpSignalDecisionLog (independent of InpDiagnosticLog)
+         // Signal decision log
          if(InpSignalDecisionLog)
          {
             STrendDiag trendDiag = g_strategy.DiagEvaluate(symbol);
@@ -584,9 +624,7 @@ void OnTick()
             g_signalLog.Evaluate(symbol, now,
                                   trendDiag.emaDir, trendDiag.rsi1, trendDiag.rsi2,
                                   trendDiag.signal,
-                                  ichiVals,
-                                  ichiRes,
-                                  scoredRes,
+                                  ichiVals, ichiRes, scoredRes,
                                   InpSignalMode);
          }
       }
