@@ -89,8 +89,8 @@ string CurrentSessionTag()
    TimeToStruct(TimeCurrent(), dt);
    const int hour = dt.hour;
    if(hour >= 13 && hour < 16) return "LDN_NY";
-   if(hour >= 7  && hour < 13) return "LONDON";
-   if(hour >= 16 && hour < 22) return "NEWYORK";
+   if(hour >= 7  && hour < 13) return "LDN";
+   if(hour >= 16 && hour < 22) return "NY";
    return "ASIAN";
 }
 
@@ -285,7 +285,9 @@ void TryNewEntry(const string symbol, const double equity, const double freeMarg
                                  : SymbolInfoDouble(symbol, SYMBOL_BID);
    const double stopDist = stopPts * point;
    const double sl       = isBuy ? (entryPx - stopDist) : (entryPx + stopDist);
-   const string comment  = g_tradeComment + "|" + CurrentSessionTag();
+   const string comment  = g_tradeComment + "|" + CurrentSessionTag() +
+                           "|" + scored.source +
+                           "|M" + IntegerToString(InpSignalMode);
 
    const ulong ticket = g_exec.Open(symbol, isBuy, lot, sl, 0.0, comment);
    if(ticket > 0)
@@ -376,7 +378,7 @@ void TryScalpEntry(const string symbol, const double equity, const double freeMa
    const double originalRisk = MathAbs(req.entryPriceRef - req.stopLossPrice);
    const ulong ticket = execForEntry.Open(symbol, (req.type > 0), sizingResult.lots,
                                            req.stopLossPrice, req.takeProfitPrice,
-                                           req.comment);
+                                           req.comment + "|SCALP");
    if(ticket > 0)
    {
       g_registry.Register(ticket, originalRisk, sizingResult.lots);
