@@ -90,6 +90,7 @@ string CurrentSessionTag()
    const int hour = dt.hour;
    if(hour >= 13 && hour < 16) return "LDN_NY";
    if(hour >= 7  && hour < 13) return "LDN";
+   
    if(hour >= 16 && hour < 22) return "NY";
    return "ASIAN";
 }
