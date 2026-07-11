@@ -90,7 +90,6 @@ string CurrentSessionTag()
    const int hour = dt.hour;
    if(hour >= 13 && hour < 16) return "LDN_NY";
    if(hour >= 7  && hour < 13) return "LDN";
-   
    if(hour >= 16 && hour < 22) return "NY";
    return "ASIAN";
 }
@@ -182,18 +181,21 @@ void ManageOpenPositions(const string symbol)
          g_tradeLog.LogProfitLock(t, c.entry - a.newSL, a.newSL, InpSignalMode);
    }
 
-   // --- Scalp lane ---
-   if(InpScalpEnable)
+   // --- Scalp lane management ---
+   // NOTE: deliberately NOT gated on InpScalpEnable — if scalp is disabled
+   // mid-session while positions are still open, those tickets must continue
+   // to be managed (time-stop, BE, exits) until they close naturally.
+   // Only TryScalpEntry() checks InpScalpEnable for NEW entries.
+   // The magic number filter below ensures only real scalp tickets are touched.
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
-      for(int i = PositionsTotal() - 1; i >= 0; i--)
-      {
-         const ulong t = PositionGetTicket(i);
-         if(t == 0) continue;
-         const long magic = PositionGetInteger(POSITION_MAGIC);
-         const bool isLondonTicket  = (magic == InpScalpMagicBase + 1);
-         const bool isNewYorkTicket = (magic == InpScalpMagicBase + 2);
-         if(!isLondonTicket && !isNewYorkTicket) continue;
-         if(PositionGetString(POSITION_SYMBOL) != symbol) continue;
+      const ulong t = PositionGetTicket(i);
+      if(t == 0) continue;
+      const long magic = PositionGetInteger(POSITION_MAGIC);
+      const bool isLondonTicket  = (magic == InpScalpMagicBase + 1);
+      const bool isNewYorkTicket = (magic == InpScalpMagicBase + 2);
+      if(!isLondonTicket && !isNewYorkTicket) continue;
+      if(PositionGetString(POSITION_SYMBOL) != symbol) continue;
 
          COrderExecutor *execForTicket = isLondonTicket ? GetPointer(g_scalpExecLondon)
                                                          : GetPointer(g_scalpExecNewYork);
@@ -238,7 +240,6 @@ void ManageOpenPositions(const string symbol)
                g_registry.SetBeDone(t);
                g_tradeLog.LogSLModify(t, sa.newSL, InpSignalMode);
             }
-      }
    }
 }
 
@@ -568,11 +569,11 @@ void OnTick()
    if(g_perm.CanCloseAll(g_risk))
    {
       g_exec.CloseAllOurs();
-      if(InpScalpEnable)
-      {
-         g_scalpExecLondon.CloseAllOurs();
-         g_scalpExecNewYork.CloseAllOurs();
-      }
+      // Always attempt scalp flatten regardless of InpScalpEnable current value
+      // — if scalp was enabled at startup, executors are initialized and may
+      // have open tickets even if the flag was flipped off mid-session
+      g_scalpExecLondon.CloseAllOurs();
+      g_scalpExecNewYork.CloseAllOurs();
       g_registry.PruneClosed();
       RenderDashboard(symbol, equity, now);
       return;
