@@ -1,0 +1,22 @@
+@charset "UTF-8";
+
+/* table-highlight.css
+   MT5 Strategy Tester Report - Deals section highlighting.
+
+   The @charset line above and the UTF-8 BOM on this file are REQUIRED.
+   The report itself is UTF-16; a stylesheet with no encoding declaration
+   inherits the referring document's encoding, so a plain UTF-8 file would
+   be decoded as UTF-16 -> garbage -> no rules applied, silently. */
+
+/* the cell you clicked - always the same marker */
+.clicked-cell {
+  outline: 3px solid #6a0dad !important;
+  outline-offset: -3px;
+}
+
+/* the Profit cell of that row - coloured by sign.
+   !important is required: every data row carries an inline
+   bgcolor="#FFFFFF" / "#F7F7F7" attribute, which would otherwise win. */
+.val-negative { background-color: #f0a0a0 !important; }  /* profit  < 0 */
+.val-zero     { background-color: #dddddd !important; }  /* profit == 0 */
+.val-positive { background-color: #b7e4b7 !important; }  /* profit  > 0 */
