@@ -1,0 +1,7 @@
+# MT5 reports are UTF-16; never let git normalize line endings in them
+*.html -text
+
+# our source files: plain UTF-8, LF in the repo
+*.js  text eol=lf
+*.css text eol=lf
+*.py  text eol=lf
